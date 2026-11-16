@@ -444,8 +444,7 @@ final class AudioEngine: ObservableObject {
     func stop() {
         pendingRestart?.cancel()
         pendingRestart = nil
-        rateSettle?.cancel()
-        rateSettle = nil
+        clearRateSettle()
         idlePoll?.cancel()
         idlePoll = nil
         removeSystemObservers()
@@ -720,6 +719,7 @@ final class AudioEngine: ObservableObject {
     private func teardownEngine() {
         capturePoll?.cancel()
         capturePoll = nil
+        clearRateSettle()
 
         if let sampleRateListener, aggregateID != kAudioObjectUnknown {
             var addr = propertyAddress(kAudioDevicePropertyNominalSampleRate)
@@ -1296,65 +1296,133 @@ final class AudioEngine: ObservableObject {
         }
     }
 
-    /// How long the rate must go without another notification before the
-    /// engine looks at it.
-    private static let rateSettleDelay: TimeInterval = 1.0
-
-    /// Starts, or restarts, the quiet period after a rate notification.
+    /// How often the device is asked for its rate while a switch is in flight.
     ///
-    /// A rate change is not one event. The device renegotiates, the aggregate
-    /// follows, and both notify, sometimes more than once. The first version of
-    /// this rebuilt 0.3 s after the first notification, tearing down and
-    /// creating devices while that was still under way, and the rate change it
-    /// was answering was followed by coreaudiod not answering for minutes —
-    /// with two engines running, so the cause is not proven, but a rebuild in
-    /// the middle of a renegotiation is the likeliest trigger and the one this
-    /// removes. The manual restart that fixed the sound in the report happened
-    /// long after the device had settled, and this waits for the same.
-    private func noteRateChange() {
+    /// Fifty milliseconds: fine enough to catch the rate settling promptly without
+    /// hammering Core Audio.
+    private static let ratePollInterval: TimeInterval = 0.05
+
+    /// Consecutive matching reads required before rebuilding at the new rate.
+    ///
+    /// Three reads at 50 ms mean the device has reported the same new rate for at
+    /// least 100 ms with no intervening rate notifications — short enough to keep
+    /// switching snappy, while leaving margin against rebuilding mid-renegotiation.
+    private static let rateStableReadCount = 3
+
+    /// The longest a switch may take to hold one rate before the wait is abandoned.
+    ///
+    /// Sampled every 5 ms across seven switches, the device reported the new rate
+    /// 352–373 ms after the write, so a second is nearly three times the slowest one
+    /// measured — and a device still not there is refusing rather than slow. The old
+    /// chain waited a fixed second *plus* a quarter for confirmation; this is the
+    /// whole budget now, and it ends as soon as the new rate holds steady.
+    private static let rateSettleTimeout: TimeInterval = 1.0
+
+    /// The new rate most recently seen while waiting for a switch to hold.
+    private var rateWhileSettling: Double?
+
+    /// How many consecutive polls have reported `rateWhileSettling`.
+    private var rateStableReads = 0
+
+    /// When the current wait began, so repeated notifications cannot extend it forever.
+    private var rateSettleStartedAt: Date?
+
+    /// Cancels any in-flight rate-settle poll and clears its state.
+    private func clearRateSettle() {
         rateSettle?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.rateSettle = nil
-            self.rebuildIfRateSettled()
-        }
-        rateSettle = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.rateSettleDelay, execute: work)
+        rateSettle = nil
+        rateWhileSettling = nil
+        rateStableReads = 0
+        rateSettleStartedAt = nil
     }
 
-    /// Rebuilds the audio path when the device has settled at a rate other
-    /// than the one the path was built at.
+    /// Waits for the device to hold a new rate, then rebuilds the path at it.
     ///
-    /// Retuning the filters is not enough. Reproduced on a MacBook Pro's own
-    /// speakers: switched from 44.1 to 48 kHz under running audio, the
-    /// aggregate reported the new rate, the filters followed it — the rate
-    /// trace saw no disagreement — and the sound was chopped until CoreEQ was
-    /// restarted. Part of the path is fixed when it is built, and only building
-    /// it again brings it to the new rate, which is what a restart did.
+    /// The old shape of this was a one-second quiet period followed by two reads a
+    /// quarter of a second apart. Both numbers were estimates of how long a switch
+    /// takes; this version asks the device instead. It watches until
+    /// `rateStableReadCount` consecutive reads agree on a rate different from
+    /// `pathSampleRate` — resetting the count on any new notification — and rebuilds
+    /// at that rate.
     ///
-    /// Read twice, a quarter of a second apart, and acted on only if the two
-    /// agree: a rate that is still moving is not one to build at. Cannot loop,
-    /// because the new path is built at the device's rate and the rates then
-    /// agree. Stands aside for a rebuild that is already scheduled.
-    private func rebuildIfRateSettled() {
-        let deviceID = deviceRateListenedID
-        guard pendingRestart == nil, deviceID != kAudioObjectUnknown,
-            let first = try? nominalSampleRate(of: deviceID)
-        else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
-            MainActor.assumeIsolated {
-                guard let self, self.pendingRestart == nil, self.rateSettle == nil,
-                    self.deviceRateListenedID == deviceID,
-                    let second = try? self.nominalSampleRate(of: deviceID),
-                    second == first, second > 0, self.pathSampleRate > 0,
-                    second != self.pathSampleRate
-                else { return }
-                self.scheduleRestart(
-                    after: 0,
-                    reason:
-                        "sample rate changed from \(Int(self.pathSampleRate)) to \(Int(second)) Hz")
-            }
+    /// Waiting for consecutive matching reads preserves the protection against the
+    /// failure the old comment records: rebuilding in the middle of a renegotiation,
+    /// which left coreaudiod unresponsive for minutes. Reads that still match
+    /// `pathSampleRate` keep polling until the timeout, since a notification can
+    /// arrive before the device begins reporting the new nominal rate.
+    private func noteRateChange() {
+        rateSettle?.cancel()
+        guard deviceRateListenedID != kAudioObjectUnknown else {
+            clearRateSettle()
+            return
         }
+
+        if rateSettleStartedAt == nil {
+            rateSettleStartedAt = Date()
+        }
+        rateWhileSettling = nil
+        rateStableReads = 0
+        scheduleRateCheck(after: Self.ratePollInterval)
+    }
+
+    /// Schedules one look at the device's rate.
+    private func scheduleRateCheck(after delay: TimeInterval) {
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.checkDeviceRate() }
+        }
+        rateSettle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// One look: unchanged, still moving, holding, or confirmed.
+    private func checkDeviceRate() {
+        let deviceID = deviceRateListenedID
+        guard pendingRestart == nil, deviceID != kAudioObjectUnknown, pathSampleRate > 0,
+            let startedAt = rateSettleStartedAt
+        else {
+            clearRateSettle()
+            return
+        }
+
+        guard Date().timeIntervalSince(startedAt) < Self.rateSettleTimeout else {
+            let sawNewRate = rateWhileSettling != nil
+            clearRateSettle()
+            if sawNewRate {
+                logger.error("The device never held one rate; leaving the path alone")
+            }
+            return
+        }
+
+        guard let current = try? nominalSampleRate(of: deviceID), current > 0 else {
+            scheduleRateCheck(after: Self.ratePollInterval)
+            return
+        }
+
+        // A notification can arrive before the device starts reporting the new rate,
+        // so seeing the old rate again is not confirmation to stop waiting.
+        guard abs(current - pathSampleRate) >= 1 else {
+            rateWhileSettling = nil
+            rateStableReads = 0
+            scheduleRateCheck(after: Self.ratePollInterval)
+            return
+        }
+
+        if let previous = rateWhileSettling, abs(current - previous) < 1 {
+            rateStableReads += 1
+        } else {
+            rateWhileSettling = current
+            rateStableReads = 1
+        }
+
+        guard rateStableReads >= Self.rateStableReadCount else {
+            scheduleRateCheck(after: Self.ratePollInterval)
+            return
+        }
+
+        clearRateSettle()
+        scheduleRestart(
+            after: 0,
+            reason: "sample rate changed from \(Int(pathSampleRate)) to \(Int(current)) Hz")
     }
 
     /// Logs the trace once the cycles after a rate change have been recorded.
