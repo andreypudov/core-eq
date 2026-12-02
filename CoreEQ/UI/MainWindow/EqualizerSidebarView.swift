@@ -353,6 +353,7 @@ struct EqualizerSidebarView: View {
     /// to select, context menu, inline rename — is kept.
     private func presetRow(_ profile: EQProfile) -> some View {
         let isSelected = profile.name == profileManager.activeProfileName
+        let hasUnsavedEdits = profileManager.hasUnsavedEdits(profile.name)
         let isRenaming = profileManager.profileAwaitingRename == profile.name
 
         return HStack(spacing: 6) {
@@ -378,7 +379,8 @@ struct EqualizerSidebarView: View {
                 Spacer(minLength: 4)
 
                 // Unsaved changes as a dot rather than a word — the same mark
-                // TextEdit puts in its close button.
+                // TextEdit puts in its close button. On every row that has them,
+                // playing or not: choosing that preset brings them back.
                 //
                 // The only badge on the row. Which preset is active is said by
                 // the selected row's fill, the way every source list on the Mac
@@ -386,7 +388,7 @@ struct EqualizerSidebarView: View {
                 // in the vocabulary of menus, which need a glyph only because
                 // they have no selected row to tint. Leaving the trailing edge
                 // to the dot is what makes the dot readable.
-                if isSelected, profileManager.isModified {
+                if hasUnsavedEdits {
                     Circle()
                         .fill(.secondary)
                         .frame(width: 5, height: 5)
@@ -420,7 +422,7 @@ struct EqualizerSidebarView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(profile.displayName)
         .accessibilityValue(
-            isSelected && profileManager.isModified
+            hasUnsavedEdits
                 ? String(
                     localized: "Edited", comment: "Preset row, for VoiceOver: has unsaved changes")
                 : ""

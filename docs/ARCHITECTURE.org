@@ -285,17 +285,24 @@ operation belongs in this application.
 
 * Presets
 
-A preset is the complete sound. Selecting one replaces the whole chain,
-including any free filters, and built-in presets carry none. =Flat= is
-therefore flat.
+A preset is the complete sound, plus any edits you have made to it. Selecting
+one replaces the whole chain, including any free filters, so nothing is left
+over from the preset before. =Flat= is therefore flat, unless you edited =Flat=
+itself, and then its row says so with a dot.
 
 The alternative — presets that set only the eleven bands and leave free filters
-in place — makes every preset name a lie for as long as any filter exists. That
-trades a one-time confirmation prompt for permanent untrustworthiness.
+in place — makes every preset name a lie for as long as any filter exists.
 
-Switching away from an edited chain uses the existing unsaved-changes path:
-=ProfileManager.isModified= already covers slider edits and extends to filters
-without change. Saving a user preset captures the whole chain.
+Switching away from an edited preset asks nothing and loses nothing. The edits
+are kept with that preset, per output device and per A/B slot, and come back when
+it is chosen again, until they are saved or reverted. Built-in and user presets
+follow the same rule. A “save changes?” prompt was considered and rejected:
+switching presets is how presets are compared, and a question on every click
+would get in the way of listening.
+
+A built-in cannot be saved over, so *New Preset* is its save: the edits move into
+the new preset, and the one they were made on goes back to as it was. Saving a
+user preset captures the whole chain.
 
 * Why not layers or modes
 
@@ -373,10 +380,10 @@ level you last set for headphones. Equalization has the same shape, and more
 strongly — the curve that suits headphones is not the one that suits laptop
 speakers, which is most of why anyone runs an equalizer at all.
 
-So =DeviceEQState= — the preset in effect, any unsaved edits to it, the output
-trim, and the Quick EQ tone positions — is stored per device, keyed by the
-device's persistent UID rather than its =AudioDeviceID=, which is reassigned
-every boot.
+So =DeviceEQState= — the preset in effect, any unsaved edits to it or to other
+presets, the output trim, and the Quick EQ tone positions — is stored per device,
+keyed by the device's persistent UID rather than its =AudioDeviceID=, which is
+reassigned every boot.
 
 The preset *library* is deliberately not per device. Presets are a shared
 collection; only which one is playing, and what has been changed about it,

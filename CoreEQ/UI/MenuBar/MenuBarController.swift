@@ -577,11 +577,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         return profileManager.profiles
             .filter { $0.name != active }
             .map { profile in
+                // With its unsaved edits, because that is what choosing it plays.
+                let working = profileManager.workingProfile(named: profile.name) ?? profile
                 let row = MenuRowView(
                     title: profile.displayName,
-                    image: presetBadge(for: profile.filters, selected: false),
+                    image: presetBadge(for: working.filters, selected: false),
                     gutter: MenuListMetrics.badgeGutter,
-                    height: MenuListMetrics.rowHeight
+                    height: MenuListMetrics.rowHeight,
+                    marker: profileManager.hasUnsavedEdits(profile.name)
                 ) { [weak self] in
                     self?.profileManager.setActiveProfile(name: profile.name)
                     self?.dismissMenu()

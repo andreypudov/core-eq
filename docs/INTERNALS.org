@@ -560,7 +560,8 @@ rather than as a proxy for =kAudioDevicePropertyVolumeScalar=.
 - =userProfiles= — the presets the user made, as JSON. Shared across devices: a
   preset is a thing you own, not a property of a cable.
 - =deviceStates= — a =DeviceEQState= per output device, keyed by the device's
-  *persistent UID*. Which preset is playing, any unsaved edits to it, the
+  *persistent UID*. Which preset is playing, any unsaved edits to it, those kept
+  for other presets (=edits=, and =alternateEdits= for the other A/B slot), the
   preamp, and the Quick EQ tone positions all follow the hardware, the way
   volume does on macOS. =AudioDeviceID= is reassigned per boot and cannot key
   anything that outlives a session, which is why the UID is used.
