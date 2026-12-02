@@ -97,6 +97,14 @@ struct EqualizerCommands: Commands {
             Button("About CoreEQ") { SettingsOpener.shared.open(tab: .about) }
         }
 
+        // In place of the system's item, which reopens the tab used last: after
+        // About, that was About again. Settings means General here, as it does
+        // from the gear and the status menu.
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") { SettingsOpener.shared.open(tab: .general) }
+                .keyboardShortcut(",")
+        }
+
         CommandGroup(replacing: .newItem) {
             let state = center.availability
 
