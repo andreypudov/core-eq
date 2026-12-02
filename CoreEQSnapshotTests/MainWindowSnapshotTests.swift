@@ -38,6 +38,27 @@ extension SnapshotTests {
                 appearance: appearance)
         }
 
+        /// Two presets with unsaved edits, only one of them playing: both rows
+        /// carry the dot.
+        @Test(arguments: SnapshotAppearance.allCases)
+        func sidebarWithEdits(_ appearance: SnapshotAppearance) async {
+            let fixtures = Fixtures(preset: "Acoustic")
+            fixtures.manager.setGain(6, forBandAt: 2)
+            fixtures.manager.setActiveProfile(name: "Bass Booster")
+            fixtures.manager.setGain(-3, forBandAt: 5)
+            await expectSnapshot(
+                EqualizerSidebarView(
+                    profileManager: fixtures.manager,
+                    audioEngine: fixtures.engine,
+                    autoEQStore: AutoEQStore(),
+                    openAutoEQBrowser: {}
+                )
+                .defaultAppStorage(fixtures.viewDefaults),
+                size: CGSize(width: 240, height: 760),
+                named: "sidebar-edits",
+                appearance: appearance)
+        }
+
         @Test(arguments: SnapshotAppearance.allCases)
         func equalizerGraphic(_ appearance: SnapshotAppearance) async {
             let fixtures = Fixtures()
