@@ -38,10 +38,12 @@ struct EqualizerDetailView: View {
     /// A tab changes the controls and nothing else: the preset, the chain, the
     /// graph, and the audio are identical either side of a switch. The editing
     /// area is a fixed height for the same reason — nothing above it moves.
-    @AppStorage("editorTab") private var tab: EditorTab = .graphic
+    @AppStorage(EditorTab.storageKey) private var tab: EditorTab = .graphic
 
     enum EditorTab: String {
         case graphic, parametric
+
+        static let storageKey = "editorTab"
     }
 
     var body: some View {

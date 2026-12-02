@@ -5,7 +5,8 @@ import SwiftUI
 /// About is a tab here rather than the system's About panel. The panel is free
 /// and correct — it reads the name, version and copyright straight from the
 /// bundle — and giving it up means owning those forever. It buys one surface
-/// instead of two: a menu bar app has no App menu, so every one of these has to
+/// instead of two: CoreEQ has an App menu only while its window is open (see
+/// `DockPresence`), so every one of these has to
 /// be reached from somewhere else, and one window with two tabs is a shorter
 /// answer than a window and a panel.
 struct SettingsView: View {

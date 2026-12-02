@@ -168,10 +168,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(.separator())
 
-        // The tail every menu bar item in the system carries, and the only place
-        // CoreEQ can carry it: as an accessory application it has no menu bar of
-        // its own, so there is no App menu to hold Settings or Quit. Wi-Fi ends
-        // in "Wi-Fi Settings…" for the same reason.
+        // The tail every menu bar item in the system carries. CoreEQ has an App
+        // menu only while its window is open, and most of the time it isn't, so
+        // Settings and Quit are here as well. Wi-Fi ends in "Wi-Fi Settings…"
+        // for the same reason.
         //
         // About is not here. It is a tab of the Settings window, reached by the
         // gear in the main window or by clicking the app mark in its sidebar —

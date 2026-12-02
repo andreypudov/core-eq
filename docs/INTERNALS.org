@@ -465,17 +465,44 @@ toolchains simply did not mention it.
 - *Bypass* keeps the tap running and passes audio through untouched, so
   toggling is instant and glitch-free.
 
-* Settings, About, and why they live in the status menu
+* The menu bar, the Dock icon, and Settings
 
-=LSUIElement= makes CoreEQ an *accessory* application: no Dock icon, and no menu
-bar of its own — not even while the main window is key. There is therefore no App
-menu, which is where About, Settings, and Quit normally live, so the status menu
-carries all three at its tail.
+=LSUIElement= launches CoreEQ as an *accessory* application: no Dock icon, and no
+menu bar of its own. That is right for an equalizer nobody is looking at. The main
+window is an editor, though, and needs an Edit menu to undo in and ⌘Tab to come
+back to, so =DockPresence= makes CoreEQ a regular application when that window
+opens and an accessory again when it closes. macOS gives an app the menu bar and
+the Dock icon together or not at all. The Settings window on its own changes
+nothing.
 
-Three consequences worth knowing:
+The order matters: the policy changes before the window is brought forward,
+because activation gives the menu bar to whatever kind of app CoreEQ is at that
+moment. And =applicationShouldTerminateAfterLastWindowClosed= says no outright:
+quitting with the window would take the sound with it.
 
-- *No ⌘,* — a status menu's key equivalents only fire while that menu is open, so
-  a shortcut there would be a promise the app cannot keep.
+=EqualizerCommands= is CoreEQ's part of the menu bar: presets in File, the two
+editors in View. The rest is the system's. =CommandGroup(replacing:)= drops
+everything the system keeps in that group — replacing =.saveItem= loses Close and
+its ⌘W — so =MainMenuTests= reads the menu bar of the running app.
+
+*Undo* is =ProfileManager.undoManager=. =EqualizerWindow= answers Edit > Undo and
+Redo from it, because =NSWindow= would answer from an undo manager it keeps
+privately: with SwiftUI content the delegate's =windowWillReturnUndoManager= is
+not asked, and overriding =undoManager= does not change what the menu does. While
+a text field has typing to undo, that comes first, from its own history.
+
+Every function that edits the sound does it inside =edit=, which keeps the working
+state from before and closes the step itself (=groupsByEvent= is off: steps left
+open until the end of an event merged). =EditCoalescer= makes a drag one step:
+changes to one control less than a second apart belong together. A step knows its
+preset and A/B slot and goes back there first. Steps are forgotten when the output
+device changes and when a preset is added, renamed, or deleted.
+
+Most of the time there is still no App menu, so the status menu carries Settings
+and Quit at its tail. Three consequences worth knowing:
+
+- *No ⌘, in the status menu* — its key equivalents only fire while that menu is
+  open, so a shortcut there would be a promise the app cannot keep.
 - *Activate before showing anything.* An accessory app is not frontmost when its
   status menu is clicked, so both =SettingsOpener.open()= and =showAbout()= call
   =NSApp.activate(ignoringOtherApps:)= first or the window opens behind whatever
@@ -490,8 +517,8 @@ Three consequences worth knowing:
   panel is free and reads the name, version and copyright out of the bundle, so
   giving it up means owning those — =AboutSettingsView= reads the same two
   Info.plist keys for exactly that reason. What it buys is one surface instead of
-  two, which matters more than usual here because an accessory app has no App
-  menu and every surface needs its own way in.
+  two, which matters more than usual here because CoreEQ mostly has no App menu
+  and every surface needs its own way in.
 
   Both tabs are pinned to one size. A =TabView= sizes itself to whichever pane is
   showing, and a form and a short About block are nowhere near the same height, so
