@@ -293,6 +293,19 @@ extension AppDelegate: NSWindowDelegate {
         EqualizerCommandCenter.shared.setWindowKey(false)
     }
 
+    /// Hides the titlebar in full screen until the pointer reaches the top edge,
+    /// as the menu bar does.
+    ///
+    /// In a window the titlebar is transparent and the header shows through it.
+    /// In full screen AppKit moves it to an opaque bar of its own, over the
+    /// content: empty, and covering A/B, the output device, and the power button.
+    func window(
+        _ window: NSWindow,
+        willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions
+    ) -> NSApplication.PresentationOptions {
+        [.fullScreen, .autoHideMenuBar, .autoHideToolbar]
+    }
+
     /// Also covers minimising and being fully covered by another window, where
     /// the plot is just as invisible as it is when closed.
     func windowDidChangeOcclusionState(_ notification: Notification) {
