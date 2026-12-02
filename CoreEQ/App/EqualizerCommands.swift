@@ -106,12 +106,31 @@ struct EqualizerCommands: Commands {
         }
 
         CommandGroup(replacing: .newItem) {
-            let state = center.availability
-
             Group {
                 Button("New Preset") { center.newPreset() }
                     .keyboardShortcut("n")
                 Button("Browse AutoEq Catalog…") { center.send(.browseAutoEQ) }
+            }
+            .disabled(!center.availability.isWindowKey)
+        }
+
+        // The active preset, then moving presets in and out, then Delete away
+        // from both. Before the system's group rather than in place of it: that
+        // one holds Close, which is last because it closes the window, not the
+        // preset.
+        CommandGroup(before: .saveItem) {
+            let state = center.availability
+
+            Group {
+                Button("Save Changes") { center.save() }
+                    .keyboardShortcut("s")
+                    .disabled(!state.isEditable || !state.isModified)
+                Button("Duplicate") { center.duplicate() }
+                    .keyboardShortcut("d")
+                Button("Rename") { center.rename() }
+                    .disabled(!state.isEditable)
+                Button("Revert") { center.revert() }
+                    .disabled(!state.isModified)
 
                 Divider()
 
@@ -120,28 +139,6 @@ struct EqualizerCommands: Commands {
                 // No ⌘V: `ClipboardPasteCommand` owns it, so that it can leave
                 // it to a text field that is being edited.
                 Button("Paste Preset") { center.send(.pastePreset) }
-            }
-            .disabled(!state.isWindowKey)
-        }
-
-        // Before the system's group rather than in place of it: that one holds
-        // Close.
-        CommandGroup(before: .saveItem) {
-            let state = center.availability
-
-            Group {
-                Button("Save Changes") { center.save() }
-                    .keyboardShortcut("s")
-                    .disabled(!state.isEditable || !state.isModified)
-                Button("Revert") { center.revert() }
-                    .disabled(!state.isModified)
-
-                Divider()
-
-                Button("Duplicate") { center.duplicate() }
-                    .keyboardShortcut("d")
-                Button("Rename") { center.rename() }
-                    .disabled(!state.isEditable)
                 Menu("Export Preset") {
                     Button("EqualizerAPO…") { center.send(.exportEqualizerAPO) }
                     Button("CoreEQ…") { center.send(.exportCoreEQ) }
