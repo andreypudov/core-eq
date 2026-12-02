@@ -120,11 +120,19 @@ To cut a release:
    then keeps the signed zip as the =CoreEQ-signed-rehearsal= artifact for a week.
    A failure here costs nothing. A manual run is only offered once the workflow,
    trigger included, is on the default branch.
-5. Tag and push:
+5. Tag what is on GitHub's =master=, and push the tag:
    #+begin_src sh
-   git tag v1.1
-   git push origin v1.1
+   git fetch origin
+   git log -1 origin/master        # the commit to release
+   git tag v1.11 origin/master
+   git push origin v1.11
    #+end_src
+
+   Not whatever is checked out: pull requests are squashed, so a plain =git pull=
+   can leave merge commits in a local =master= that GitHub never gets. =v1.10= was
+   put on one. Its files are right, but it is not in the history of =master=, so
+   =git describe= still answers =v1.9.2=. It stays where it is: the release is
+   immutable. =git pull --ff-only= keeps a local =master= the same as GitHub's.
 
 * Signing
 
