@@ -7,10 +7,10 @@ import SwiftUI
 /// licence keep the smallest type, as they do in every About on the system —
 /// they are a statement of fact rather than something to read.
 struct AboutSettingsView: View {
-    private static let repository = URL(string: "https://github.com/andreypudov/core-eq")!
+    static let repository = URL(string: "https://github.com/andreypudov/core-eq")!
     /// The release list rather than this version's tag: a tag exists only once
     /// the release is cut, so a build made between releases would link to a 404.
-    private static let releases = URL(string: "https://github.com/andreypudov/core-eq/releases")!
+    static let releases = URL(string: "https://github.com/andreypudov/core-eq/releases")!
 
     @Environment(\.settingsFacts) private var facts
 

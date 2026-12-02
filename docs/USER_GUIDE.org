@@ -6,7 +6,8 @@ the [[file:../README.org][README]].
 
 * Getting started
 
-1. Launch CoreEQ. A sliders icon appears in the menu bar; there is no Dock icon.
+1. Launch CoreEQ. A sliders icon appears in the menu bar; there is no Dock icon
+   until you open the equalizer window.
 2. Allow *System Audio Recording*. On first launch CoreEQ opens its window and
    explains what the permission is for before macOS asks; press *Allow…* and
    macOS shows its prompt. CoreEQ needs the permission to process the sound you
@@ -65,11 +66,28 @@ shaping.
 
 * The menu bar
 
-CoreEQ runs as a menu bar application with no Dock icon. The status menu carries
+CoreEQ lives in the menu bar, with no Dock icon. The status menu carries
 the master switch, output device, the preset list, a live response preview, and
 three Quick EQ tone controls (bass, mid, treble) layered over the active preset
 — all without opening a window. It also holds *Open Equalizer*, *Settings…*,
-and *Quit CoreEQ*: CoreEQ has no menu bar of its own, so this is where those live.
+and *Quit CoreEQ*.
+
+While the equalizer window is open, CoreEQ also has a Dock icon and its own menus
+at the top of the screen, like any other app. Close the window and both go away;
+the equalizer keeps running. *Quit CoreEQ* (=⌘Q=) stops it.
+
+| =⌘Z= / =⇧⌘Z=  | Undo / Redo                  |
+| =⌘S=         | Save Changes                 |
+| =⌘N=         | New Preset                   |
+| =⌘O=         | Import Preset…               |
+| =⌘D=         | Duplicate                    |
+| =⌘1= / =⌘2=   | Graphic / Parametric         |
+| =⌘,=         | Settings…                    |
+| =⌘W=         | Close the window             |
+
+Undo takes back changes to the sound one gesture at a time, *Revert* included. If
+the change was made on another preset, it goes back to that preset first. Adding,
+renaming, or deleting a preset, or changing the output device, clears the steps.
 
 * Presets
 

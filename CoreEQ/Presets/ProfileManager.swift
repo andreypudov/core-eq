@@ -86,6 +86,25 @@ final class ProfileManager: ObservableObject {
 
     private let settings: SettingsStore
 
+    /// Undo and Redo for the sound. The main window hands this to the Edit menu.
+    ///
+    /// Covers changes to a preset's working state, Revert included. Saving and
+    /// choosing a preset are not steps: one writes what is already there, the
+    /// other is navigation.
+    ///
+    /// Steps are closed here, by `edit`, and not by the end of an event: that
+    /// left one open, and changes made minutes apart were undone together.
+    let undoManager: UndoManager = {
+        let manager = UndoManager()
+        manager.groupsByEvent = false
+        return manager
+    }()
+    private var coalescer = EditCoalescer()
+    /// True inside `edit`, so one change made of two is one step.
+    private var isEditing = false
+    /// Replaced by tests, which cannot wait for a pause.
+    var now: () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+
     /// Persistent UID of the output device whose state is currently loaded, or
     /// nil before one is known. Everything the user changes is written to this
     /// device's slot.
@@ -165,6 +184,7 @@ final class ProfileManager: ObservableObject {
         // overwrite that device's slot with one it never saw.
         endAudition()
         persistDeviceState()
+        clearUndo()
         outputDeviceUID = uid
         settings.lastOutputDeviceUID = uid
 
@@ -308,6 +328,7 @@ final class ProfileManager: ObservableObject {
                 profileName: name, preamp: profile.preamp, autoGain: profile.autoGain)
         apply(state.resolved(against: profiles))
         persistDeviceState()
+        coalescer.reset()
     }
 
     /// Creates a user preset from `filters` (the working chain by default) and
@@ -338,6 +359,7 @@ final class ProfileManager: ObservableObject {
     /// Stores `profile` and makes it active, ready to be named. Like `load`, it
     /// replaces what was playing without keeping it.
     private func addAndSelect(_ profile: EQProfile) -> String {
+        clearUndo()
         let stored = library.add(profile)
         persistUserProfiles()
         load(stored)
@@ -373,6 +395,7 @@ final class ProfileManager: ObservableObject {
     @discardableResult
     func renameProfile(named name: String, to newName: String) -> String? {
         guard let unique = library.rename(name, to: newName) else { return nil }
+        clearUndo()
         persistUserProfiles()
         if activeProfileName == name {
             activeProfileName = unique
@@ -386,6 +409,7 @@ final class ProfileManager: ObservableObject {
     /// neighbouring preset, or to Flat when no user presets remain.
     func deleteProfile(named name: String) {
         guard let fallback = library.remove(name) else { return }
+        clearUndo()
         persistUserProfiles()
         if profileAwaitingRename == name { profileAwaitingRename = nil }
 
@@ -417,6 +441,9 @@ final class ProfileManager: ObservableObject {
         persistUserProfiles()
         tone = ToneControls()
         chainDidChange()
+        // An edit made after saving is its own step, so Undo can stop at what
+        // was saved.
+        coalescer.reset()
     }
 
     func canEditProfile(named name: String) -> Bool {
@@ -700,8 +727,10 @@ final class ProfileManager: ObservableObject {
         guard slot < BuiltInProfiles.bandCount, currentFilters.indices.contains(slot) else {
             return
         }
-        currentFilters[slot].gain = gain.clamped(to: BuiltInProfiles.gainRange)
-        chainDidChange()
+        edit(.band(slot)) {
+            currentFilters[slot].gain = gain.clamped(to: BuiltInProfiles.gainRange)
+            chainDidChange()
+        }
     }
 
     /// Restores a single band to the active profile's original value
@@ -712,8 +741,10 @@ final class ProfileManager: ObservableObject {
             currentFilters.indices.contains(slot),
             profileBands.indices.contains(slot)
         else { return }
-        currentFilters[slot].gain = profileBands[slot].gain
-        chainDidChange()
+        edit {
+            currentFilters[slot].gain = profileBands[slot].gain
+            chainDidChange()
+        }
     }
 
     // MARK: - Free filters
@@ -735,15 +766,19 @@ final class ProfileManager: ObservableObject {
             q: q.clamped(to: BuiltInProfiles.qRange(for: kind)),
             colorIndex: nextColorIndex
         )
-        currentFilters.append(filter)
-        chainDidChange()
+        edit {
+            currentFilters.append(filter)
+            chainDidChange()
+        }
         return filter.id
     }
 
     func removeFilter(id: UUID) {
         guard let index = indexOfFreeFilter(id: id) else { return }
-        currentFilters.remove(at: index)
-        chainDidChange()
+        edit {
+            currentFilters.remove(at: index)
+            chainDidChange()
+        }
     }
 
     /// A bell's Q can be narrower than any other kind's, so changing kind
@@ -756,17 +791,21 @@ final class ProfileManager: ObservableObject {
     }
 
     func setFilterFrequency(_ frequency: Double, id: UUID) {
-        updateFreeFilter(id: id) {
+        updateFreeFilter(id: id, continuous: true) {
             $0.frequency = frequency.clamped(to: BuiltInProfiles.filterFrequencyRange)
         }
     }
 
     func setFilterGain(_ gain: Double, id: UUID) {
-        updateFreeFilter(id: id) { $0.gain = gain.clamped(to: BuiltInProfiles.filterGainRange) }
+        updateFreeFilter(id: id, continuous: true) {
+            $0.gain = gain.clamped(to: BuiltInProfiles.filterGainRange)
+        }
     }
 
     func setFilterQ(_ q: Double, id: UUID) {
-        updateFreeFilter(id: id) { $0.q = q.clamped(to: BuiltInProfiles.qRange(for: $0.kind)) }
+        updateFreeFilter(id: id, continuous: true) {
+            $0.q = q.clamped(to: BuiltInProfiles.qRange(for: $0.kind))
+        }
     }
 
     func setFilterEnabled(_ isEnabled: Bool, id: UUID) {
@@ -830,10 +869,12 @@ final class ProfileManager: ObservableObject {
         // A band carries the ladder's default colour; as a free filter it needs
         // one of its own, or every lifted band would arrive green.
         lifted.colorIndex = nextColorIndex
-        currentFilters[slot].gain = 0
-        currentFilters[slot].isEnabled = true
-        currentFilters.append(lifted)
-        chainDidChange()
+        edit {
+            currentFilters[slot].gain = 0
+            currentFilters[slot].isEnabled = true
+            currentFilters.append(lifted)
+            chainDidChange()
+        }
         return lifted.id
     }
 
@@ -859,6 +900,7 @@ final class ProfileManager: ObservableObject {
         state.swapSlots()
         apply(state)
         persistDeviceState()
+        coalescer.reset()
     }
 
     // MARK: - Quick EQ tone
@@ -868,18 +910,20 @@ final class ProfileManager: ObservableObject {
     /// filters are left alone: the tone controls are a shortcut into the ladder,
     /// not into the whole chain.
     func setTone(bass: Double? = nil, mid: Double? = nil, treble: Double? = nil) {
-        if let bass { tone.bass = bass.clamped(to: QuickTone.range) }
-        if let mid { tone.mid = mid.clamped(to: QuickTone.range) }
-        if let treble { tone.treble = treble.clamped(to: QuickTone.range) }
+        edit(.tone(bass: bass != nil, mid: mid != nil, treble: treble != nil)) {
+            if let bass { tone.bass = bass.clamped(to: QuickTone.range) }
+            if let mid { tone.mid = mid.clamped(to: QuickTone.range) }
+            if let treble { tone.treble = treble.clamped(to: QuickTone.range) }
 
-        let profileBands = activeProfile.bandFilters
-        let offsets = QuickTone.offsets(bass: tone.bass, mid: tone.mid, treble: tone.treble)
-        for slot in 0..<min(BuiltInProfiles.bandCount, currentFilters.count) {
-            let base = profileBands[safe: slot]?.gain ?? 0
-            currentFilters[slot].gain = (base + offsets[slot]).clamped(
-                to: BuiltInProfiles.gainRange)
+            let profileBands = activeProfile.bandFilters
+            let offsets = QuickTone.offsets(bass: tone.bass, mid: tone.mid, treble: tone.treble)
+            for slot in 0..<min(BuiltInProfiles.bandCount, currentFilters.count) {
+                let base = profileBands[safe: slot]?.gain ?? 0
+                currentFilters[slot].gain = (base + offsets[slot]).clamped(
+                    to: BuiltInProfiles.gainRange)
+            }
+            chainDidChange()
         }
-        chainDidChange()
     }
 
     /// Restores the active profile's chain and re-centres the Quick EQ tone
@@ -888,12 +932,73 @@ final class ProfileManager: ObservableObject {
         // Reverting is a decision about the real working state, so a preview is
         // restored away before the reset is applied on top of it.
         endAudition()
-        tone = ToneControls()
-        let profile = activeProfile
-        currentFilters = profile.filters
-        currentPreamp = profile.preamp
-        isAutoGain = profile.autoGain
-        chainDidChange()
+        edit {
+            tone = ToneControls()
+            let profile = activeProfile
+            currentFilters = profile.filters
+            currentPreamp = profile.preamp
+            isAutoGain = profile.autoGain
+            chainDidChange()
+        }
+    }
+
+    // MARK: - Undo
+
+    /// Where an undo step goes back to: a preset's working state, in the A/B
+    /// slot it was made in.
+    private struct UndoPoint: Equatable {
+        var slot: ABSlot
+        var state: WorkingState
+    }
+
+    private var undoPoint: UndoPoint {
+        var state = currentDeviceState().live
+        // Always the chain itself. Nil means "as saved", and saving in between
+        // would change what that is.
+        state.filters = currentFilters
+        return UndoPoint(slot: abSlot, state: state)
+    }
+
+    /// Runs `change`, and makes it a step Undo can take back when it changed
+    /// anything. Every function that edits the sound goes through here.
+    private func edit(_ control: EditCoalescer.Control? = nil, _ change: () -> Void) {
+        // A preview is not an edit, and has its own way back.
+        guard !isEditing, !isAuditioning else { return change() }
+        isEditing = true
+        let before = undoPoint
+        change()
+        isEditing = false
+
+        guard undoPoint != before, coalescer.startsNewStep(control, at: now()) else { return }
+        undoManager.beginUndoGrouping()
+        registerUndo(to: before)
+        undoManager.endUndoGrouping()
+    }
+
+    private func registerUndo(to point: UndoPoint) {
+        undoManager.registerUndo(withTarget: self) { manager in
+            MainActor.assumeIsolated { manager.go(to: point) }
+        }
+    }
+
+    /// Undoes or redoes one step. A step made on another preset, or in the other
+    /// slot, goes there first: the change has to be seen and heard to be undone.
+    private func go(to point: UndoPoint) {
+        endAudition()
+        setSlot(point.slot)
+        setActiveProfile(name: point.state.profileName)
+        // Registered while undoing, this becomes the redo, and the reverse.
+        registerUndo(to: undoPoint)
+        coalescer.reset()
+        apply(point.state.resolved(against: profiles))
+        persistDeviceState()
+    }
+
+    /// Forgets every step, when what they go back to is no longer there: another
+    /// output device has its own sound, and steps refer to a preset by name.
+    private func clearUndo() {
+        undoManager.removeAllActions(withTarget: self)
+        coalescer.reset()
     }
 
     // MARK: - Output trim
@@ -902,8 +1007,10 @@ final class ProfileManager: ObservableObject {
     /// caller that means to override Auto says so with `takeOverPreamp`.
     func setPreamp(_ dB: Double) {
         guard !isAutoGain else { return }
-        currentPreamp = dB.clamped(to: BuiltInProfiles.preampRange)
-        persistDeviceState()
+        edit(.preamp) {
+            currentPreamp = dB.clamped(to: BuiltInProfiles.preampRange)
+            persistDeviceState()
+        }
     }
 
     /// The slider's way in: a hand on the trim takes it over from Auto.
@@ -914,8 +1021,10 @@ final class ProfileManager: ObservableObject {
     /// touching a fader overrides its automation; the Auto switch shows the
     /// change, and one click on it gives the trim back to the computation.
     func takeOverPreamp(_ dB: Double) {
-        isAutoGain = false
-        setPreamp(dB)
+        edit(.preamp) {
+            isAutoGain = false
+            setPreamp(dB)
+        }
     }
 
     /// Puts the trim back to what the active preset asks for, as a band's
@@ -942,9 +1051,11 @@ final class ProfileManager: ObservableObject {
     /// is the only value that makes the transition silent.
     func setAutoGain(_ isOn: Bool) {
         guard isOn != isAutoGain else { return }
-        isAutoGain = isOn
-        if isOn { currentPreamp = AutoGain.trim(for: currentFilters) }
-        persistDeviceState()
+        edit {
+            isAutoGain = isOn
+            if isOn { currentPreamp = AutoGain.trim(for: currentFilters) }
+            persistDeviceState()
+        }
     }
 
     /// Called by everything that changes the chain: recomputes the trim when it
@@ -1016,10 +1127,16 @@ final class ProfileManager: ObservableObject {
         return index
     }
 
-    private func updateFreeFilter(id: UUID, _ change: (inout EQFilter) -> Void) {
+    /// `continuous` for what a drag, a knob, or a scroll sets: see
+    /// `EditCoalescer`.
+    private func updateFreeFilter(
+        id: UUID, continuous: Bool = false, _ change: (inout EQFilter) -> Void
+    ) {
         guard let index = indexOfFreeFilter(id: id) else { return }
-        change(&currentFilters[index])
-        chainDidChange()
+        edit(continuous ? .filter(id) : nil) {
+            change(&currentFilters[index])
+            chainDidChange()
+        }
     }
 
     /// Puts an audition snapshot's working state back, field for field. The

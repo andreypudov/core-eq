@@ -78,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         EngineStatusBridge.shared.follow(audioEngine)
         ProfileStatusBridge.shared.follow(profileManager)
         AutoEQStatusBridge.shared.follow(autoEQStore)
+        EqualizerCommandCenter.shared.follow(profileManager)
 
         audioEngine.start()
 
@@ -93,6 +94,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         audioEngine.stop()
+    }
+
+    /// Closing the window leaves the equalizer running in the menu bar. Said
+    /// outright, because while the window is open CoreEQ is an ordinary app, and
+    /// quitting here would take the sound with it.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
     }
 
     /// Re-launching CoreEQ while it is already running (from Finder, Spotlight,
@@ -163,8 +171,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             content.minimumThickness = 720
             splitViewController.addSplitViewItem(content)
 
-            let window = NSWindow(contentViewController: splitViewController)
+            let window = EqualizerWindow(contentViewController: splitViewController)
+            window.soundUndoManager = profileManager.undoManager
             window.title = "CoreEQ"
+            // One window and no tabs, so no tab commands in the View menu.
+            window.tabbingMode = .disallowed
             window.styleMask = [
                 .titled, .closable, .miniaturizable, .resizable, .fullSizeContentView,
             ]
@@ -233,6 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.delegate = self
             mainWindow = window
         }
+        DockPresence.show()
         if let mainWindow { AppActivation.bringForward(mainWindow) }
         // Nothing starts out focused.
         //
@@ -263,6 +275,22 @@ extension AppDelegate: NSWindowDelegate {
         guard let window = notification.object as? NSWindow else { return }
         guard window === mainWindow else { return }
         audioEngine.spectrum.stop()
+        EqualizerCommandCenter.shared.setWindowKey(false)
+        // Once the window has gone, or it would still be one of the app's
+        // windows when the app is asked to have none.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.mainWindow?.isVisible != true else { return }
+            DockPresence.hide(
+                keeping: NSApp.windows.first { $0.isVisible && $0.canBecomeMain })
+        }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) {
+        EqualizerCommandCenter.shared.setWindowKey(true)
+    }
+
+    func windowDidResignKey(_ notification: Notification) {
+        EqualizerCommandCenter.shared.setWindowKey(false)
     }
 
     /// Also covers minimising and being fully covered by another window, where
