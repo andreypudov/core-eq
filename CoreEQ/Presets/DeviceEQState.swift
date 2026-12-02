@@ -88,6 +88,16 @@ struct DeviceEQState: Codable, Equatable {
     /// this is a label rather than a branch: the live state is always up here.
     var liveSlot: ABSlot
 
+    /// Unsaved edits to presets the live slot is not playing, by preset name,
+    /// so choosing a preset again brings them back. The one it is playing is
+    /// never in here: its edits are the live state itself.
+    var edits: [String: WorkingState]
+
+    /// The same for the other slot. Kept apart because A and B can each hold
+    /// their own version of one preset, and a shared entry would let the second
+    /// to leave it overwrite the first.
+    var alternateEdits: [String: WorkingState]
+
     init(
         profileName: String,
         filters: [EQFilter]? = nil,
@@ -95,7 +105,9 @@ struct DeviceEQState: Codable, Equatable {
         tone: [Double]? = nil,
         autoGain: Bool = true,
         alternate: WorkingState? = nil,
-        liveSlot: ABSlot = .a
+        liveSlot: ABSlot = .a,
+        edits: [String: WorkingState] = [:],
+        alternateEdits: [String: WorkingState] = [:]
     ) {
         self.profileName = profileName
         self.filters = filters
@@ -104,10 +116,13 @@ struct DeviceEQState: Codable, Equatable {
         self.autoGain = autoGain
         self.alternate = alternate
         self.liveSlot = liveSlot
+        self.edits = edits
+        self.alternateEdits = alternateEdits
     }
 
     /// A state written before A/B has neither key; both defaults are the truth
-    /// about it — one slot, and it is A.
+    /// about it — one slot, and it is A. One written before edits were kept per
+    /// preset has none to keep.
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         profileName = try container.decode(String.self, forKey: .profileName)
@@ -117,6 +132,11 @@ struct DeviceEQState: Codable, Equatable {
         autoGain = try container.decodeIfPresent(Bool.self, forKey: .autoGain) ?? true
         alternate = try container.decodeIfPresent(WorkingState.self, forKey: .alternate)
         liveSlot = try container.decodeIfPresent(ABSlot.self, forKey: .liveSlot) ?? .a
+        edits =
+            try container.decodeIfPresent([String: WorkingState].self, forKey: .edits) ?? [:]
+        alternateEdits =
+            try container.decodeIfPresent([String: WorkingState].self, forKey: .alternateEdits)
+            ?? [:]
     }
 
     /// The live slot as a value in its own right.
@@ -144,20 +164,69 @@ struct DeviceEQState: Codable, Equatable {
     /// you are, and the first difference you hear is one you made.
     mutating func swapSlots() {
         let departing = live
-        live = alternate ?? departing
+        let departingEdits = edits
+        if let alternate {
+            live = alternate
+            edits = alternateEdits
+        }
         alternate = departing
+        alternateEdits = departingEdits
         liveSlot = liveSlot.other
+    }
+
+    /// Follows a preset rename everywhere this device refers to it by name.
+    mutating func renamePreset(from name: String, to newName: String) {
+        if profileName == name { profileName = newName }
+        if alternate?.profileName == name { alternate?.profileName = newName }
+        edits.renamePreset(from: name, to: newName)
+        alternateEdits.renamePreset(from: name, to: newName)
+    }
+
+    /// Drops everything this device holds for a deleted preset.
+    ///
+    /// Its edits go with it, so a later preset given the same name does not
+    /// inherit them. A slot that was on it moves to the default preset as that
+    /// was last left: keeping the old chain would pass the deleted preset's
+    /// edits off as the default's own.
+    mutating func removePreset(_ name: String) {
+        edits[name] = nil
+        alternateEdits[name] = nil
+        if profileName == name { live = edits.takeDefaultPreset() }
+        if alternate?.profileName == name { alternate = alternateEdits.takeDefaultPreset() }
+    }
+}
+
+extension [String: WorkingState] {
+    mutating func renamePreset(from name: String, to newName: String) {
+        guard var state = removeValue(forKey: name) else { return }
+        state.profileName = newName
+        self[newName] = state
+    }
+
+    /// The default preset with its kept edits, which stop being kept: they are
+    /// about to be a slot's live state.
+    fileprivate mutating func takeDefaultPreset() -> WorkingState {
+        let name = BuiltInProfiles.defaultProfileName
+        return removeValue(forKey: name) ?? WorkingState(profileName: name)
     }
 }
 
 extension DeviceEQState {
+    /// The live slot, read against the presets that exist right now.
+    func resolved(against profiles: [EQProfile]) -> WorkingState.Resolved {
+        live.resolved(against: profiles)
+    }
+}
+
+extension WorkingState {
     /// What this state means as something playable, read against the presets
     /// that exist right now.
     ///
-    /// Launch and a device switch both go through here. They used to carry a
-    /// copy of these rules each, which had already drifted: a slot holding an
-    /// explicit centred tone restored its edited chain on launch and the bare
-    /// preset on a switch. One reading, one behaviour.
+    /// Launch, a device switch, A/B and choosing a preset all go through here.
+    /// The first two used to carry a copy of these rules each, which had already
+    /// drifted: a slot holding an explicit centred tone restored its edited
+    /// chain on launch and the bare preset on a switch. One reading, one
+    /// behaviour.
     struct Resolved {
         var profileName: String
         var filters: [EQFilter]
@@ -185,20 +254,17 @@ extension DeviceEQState {
             mid = saved[1].clamped(to: QuickTone.range)
             treble = saved[2].clamped(to: QuickTone.range)
         }
-        let isToneNeutral = bass == 0 && mid == 0 && treble == 0
 
+        // The stored chain already has the tone in it, along with every filter
+        // and band changed by hand. Deriving it from the tone instead would
+        // throw those away, so that is only for a state with no chain.
         let chain: [EQFilter]
-        if !isToneNeutral {
-            // Tone positions win: the chain is derived from them, so the popover
-            // sliders and the audio cannot disagree about where the tone sits.
+        if let filters {
+            chain = FilterChain.adoptingIdentity(
+                of: profile.filters, into: FilterChain.normalized(filters))
+        } else {
             chain = FilterChain.applyingTone(
                 bass: bass, mid: mid, treble: treble, to: profile.filters)
-        } else {
-            chain =
-                filters.map {
-                    FilterChain.adoptingIdentity(
-                        of: profile.filters, into: FilterChain.normalized($0))
-                } ?? profile.filters
         }
 
         // A computed trim is recomputed rather than trusted: the stored number

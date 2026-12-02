@@ -833,8 +833,11 @@ import Testing
         #expect(manager.freeFilters.count == manager.profile(named: "Rock")?.freeFilters.count)
     }
 
+    /// Whatever was done to the preset before it. Edits to Flat itself are its
+    /// own, and stay: see `PresetEditsTests`.
     @Test func flatIsFlat() {
         let manager = makeManager()
+        manager.setActiveProfile(name: "Rock")
         manager.addFilter(frequency: 180, gain: 6)
         manager.setActiveProfile(name: "Flat")
 

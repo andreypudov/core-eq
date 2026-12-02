@@ -86,8 +86,13 @@ sound, opens the AutoEq catalog, or imports one. Right-click a preset for *Renam
 Changes*, *Reset to Preset*, *Export Preset*, and *Delete*.
 
 Editing the active preset marks it *Edited*; *Save Changes* writes the values
-into one of your own presets and *Revert* discards them. Your edits, the active
-preset, and the on/off state are restored on every launch, per output device.
+into one of your own presets and *Revert* discards them. Until you do either,
+the edits stay with that preset: switch to another and back, and they are still
+there. A dot marks every preset that has some. Built-in presets can't be saved
+over; *New Preset* moves the edits into a preset of your own. *Duplicate* copies
+a preset with its edits and leaves the original as it was. Your edits, the
+active preset, and the on/off state are restored on every launch, per output
+device.
 
 * Import and export
 
@@ -121,8 +126,7 @@ skipped and listed in the preview — so filters meant for one channel apply to
 both. A file without a =Preamp:= line gets the automatic trim.
 
 Export is on a preset's right-click menu, as EqualizerAPO text or =.coreeq=.
-Exporting the preset you are listening to writes what you hear, unsaved edits
-included.
+It writes the preset as it sounds, unsaved edits included.
 
 * The AutoEq catalog
 

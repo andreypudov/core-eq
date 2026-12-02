@@ -61,6 +61,13 @@ final class ProfileManager: ObservableObject {
     /// Nil until the user has reached for the other slot once.
     private var alternate: WorkingState?
 
+    /// Unsaved edits to the presets not being heard, by name. See
+    /// `DeviceEQState.edits`.
+    @Published private var edits: [String: WorkingState] = [:]
+
+    /// The same for the A/B slot not being heard.
+    private var alternateEdits: [String: WorkingState] = [:]
+
     /// The working state an audition is previewing over, kept so `endAudition`
     /// can put it back exactly. Nil whenever `isAuditioning` is false.
     private var auditionSnapshot: WorkingState?
@@ -126,6 +133,8 @@ final class ProfileManager: ObservableObject {
         self.isAutoGain = resolved.autoGain
         self.abSlot = state.liveSlot
         self.alternate = state.alternate
+        self.edits = state.edits
+        self.alternateEdits = state.alternateEdits
     }
 
     // MARK: - Output device
@@ -166,14 +175,19 @@ final class ProfileManager: ObservableObject {
     }
 
     private func apply(_ state: DeviceEQState) {
-        let resolved = state.resolved(against: profiles)
+        apply(state.resolved(against: profiles))
+        abSlot = state.liveSlot
+        alternate = state.alternate
+        edits = state.edits
+        alternateEdits = state.alternateEdits
+    }
+
+    private func apply(_ resolved: WorkingState.Resolved) {
         activeProfileName = resolved.profileName
         currentFilters = resolved.filters
         currentPreamp = resolved.preamp
         tone = ToneControls(bass: resolved.bass, mid: resolved.mid, treble: resolved.treble)
         isAutoGain = resolved.autoGain
-        abSlot = state.liveSlot
-        alternate = state.alternate
     }
 
     /// Key for a device's slot. The empty string stands for "no output device",
@@ -259,23 +273,41 @@ final class ProfileManager: ObservableObject {
 
     // MARK: - Presets
 
-    /// Selecting a profile replaces the entire chain — free filters included —
-    /// and re-centres the Quick EQ tone controls. A preset is the complete
-    /// sound, so `Flat` is flat rather than flat plus whatever was left over.
+    /// Selecting a profile replaces the entire chain — free filters, trim and
+    /// Quick EQ tone included. A preset is the complete sound, so nothing is
+    /// left over from the one before.
+    ///
+    /// Unsaved edits belong to the preset they were made on: they are kept when
+    /// it is left and come back when it is chosen again, until they are saved or
+    /// reverted. Choosing the preset already playing changes nothing.
     func setActiveProfile(name: String) {
         guard let profile = profile(named: name) else { return }
         // Committing to a preset ends any preview of another: the snapshot is
         // restored first, then replaced, so a preview can never become the
         // active selection by accident.
         endAudition()
-        activeProfileName = profile.name
-        tone = ToneControls()
-        currentFilters = profile.filters
-        currentPreamp = profile.preamp
-        // A preset carries whether its trim is computed, so selecting one adopts
-        // that too — `chainDidChange` then supplies the number.
-        isAutoGain = profile.autoGain
-        chainDidChange()
+        guard profile.name != activeProfileName else { return }
+        keepEdits(currentDeviceState().live)
+        load(profile.name)
+    }
+
+    /// Files `state` as its preset's unsaved edits, or clears them when there
+    /// are none.
+    private func keepEdits(_ state: WorkingState) {
+        guard let saved = profile(named: state.profileName) else { return }
+        edits[saved.name] = Self.differs(state, from: saved) ? state : nil
+    }
+
+    /// Makes `name` the active preset, with whatever edits were kept for it.
+    /// What was playing is replaced; keeping it is the caller's decision.
+    private func load(_ name: String) {
+        guard let profile = profile(named: name) else { return }
+        let state =
+            edits.removeValue(forKey: name)
+            ?? WorkingState(
+                profileName: name, preamp: profile.preamp, autoGain: profile.autoGain)
+        apply(state.resolved(against: profiles))
+        persistDeviceState()
     }
 
     /// Creates a user preset from `filters` (the working chain by default) and
@@ -285,18 +317,30 @@ final class ProfileManager: ObservableObject {
     func addProfile(
         named name: String = ProfileManager.newPresetName,
         filters: [EQFilter]? = nil,
-        preamp: Double? = nil
+        preamp: Double? = nil,
+        autoGain: Bool? = nil
     ) -> String {
-        let stored = library.add(
-            EQProfile(
-                name: name,
-                filters: filters ?? currentFilters,
-                preamp: preamp ?? currentPreamp,
-                autoGain: isAutoGain
-            )
+        let profile = EQProfile(
+            name: name,
+            filters: filters ?? currentFilters,
+            preamp: preamp ?? currentPreamp,
+            autoGain: autoGain ?? isAutoGain
         )
+        // Made from the working chain, the new preset *is* the edited sound: the
+        // edits have moved into it, and the preset they were made on goes back
+        // to as saved. Made from anything else, they stay where they are.
+        let takesEdits = filters == nil && !isAuditioning
+        endAudition()
+        if !takesEdits { keepEdits(currentDeviceState().live) }
+        return addAndSelect(profile)
+    }
+
+    /// Stores `profile` and makes it active, ready to be named. Like `load`, it
+    /// replaces what was playing without keeping it.
+    private func addAndSelect(_ profile: EQProfile) -> String {
+        let stored = library.add(profile)
         persistUserProfiles()
-        setActiveProfile(name: stored)
+        load(stored)
         profileAwaitingRename = stored
         return stored
     }
@@ -310,14 +354,18 @@ final class ProfileManager: ObservableObject {
 
     /// Copies any profile — built-in or user — into a new user preset named
     /// "<name> copy", and makes it active.
+    ///
+    /// The copy is of the preset as it sounds, unsaved edits included, so
+    /// duplicating the one playing changes nothing you hear. The original keeps
+    /// its edits: unlike a new preset, a duplicate takes nothing from it.
     @discardableResult
     func duplicateProfile(named name: String) -> String? {
-        guard let source = profile(named: name) else { return nil }
+        guard let source = workingProfile(named: name) else { return nil }
         return addProfile(
             named: String(
                 localized: "\(source.displayName) copy",
                 comment: "Name of a duplicated preset, such as “Jazz copy”"),
-            filters: source.filters, preamp: source.preamp)
+            filters: source.filters, preamp: source.preamp, autoGain: source.autoGain)
     }
 
     /// Renames a user preset. Built-in profiles and empty names are ignored, and
@@ -342,8 +390,13 @@ final class ProfileManager: ObservableObject {
         if profileAwaitingRename == name { profileAwaitingRename = nil }
 
         // Only the preset being listened to needs replacing; deleting any other
-        // leaves the sound alone.
-        if activeProfileName == name { setActiveProfile(name: fallback) }
+        // leaves the sound alone. Its edits go with it, so this loads the
+        // fallback directly rather than through `setActiveProfile`.
+        if activeProfileName == name {
+            endAudition()
+            load(fallback)
+        }
+        removeFromDeviceStates(name)
     }
 
     /// Writes the working chain into the active user preset, so the current
@@ -428,9 +481,8 @@ final class ProfileManager: ObservableObject {
     /// Keeps the auditioned chain as a user preset and makes it active.
     ///
     /// The audition is dropped without restoring: the chain it was previewing
-    /// is the thing being kept, so there is nothing to go back to. Returns the
-    /// name the preset was stored under, or nil when nothing is being
-    /// auditioned.
+    /// is the thing being kept. Returns the name the preset was stored under, or
+    /// nil when nothing is being auditioned.
     @discardableResult
     func saveAuditionAsPreset(named name: String? = nil) -> String? {
         guard isAuditioning else { return nil }
@@ -439,10 +491,13 @@ final class ProfileManager: ObservableObject {
         // Read before `clearAudition`, which drops the auditioned name.
         let storedName = name ?? auditionedProfileName ?? Self.newPresetName
 
-        // Not `endAudition`: restoring first would overwrite the chain being
-        // saved. `addProfile` re-activates and persists from here.
+        // Not `endAudition`: restoring first would play the old chain for a
+        // moment between the preview and the preset made from it. The edits the
+        // preview was covering are kept straight from the snapshot instead.
+        if let auditionSnapshot { keepEdits(auditionSnapshot) }
         clearAudition()
-        return addProfile(named: storedName, filters: filters, preamp: preamp)
+        return addAndSelect(
+            EQProfile(name: storedName, filters: filters, preamp: preamp, autoGain: isAutoGain))
     }
 
     // MARK: - Import and Export
@@ -604,7 +659,7 @@ final class ProfileManager: ObservableObject {
 
     /// Exports a profile to standard EqualizerAPO text representation.
     func exportProfileToEqualizerAPO(named name: String) throws -> String {
-        guard let profile = exportedProfile(named: name) else {
+        guard let profile = workingProfile(named: name) else {
             throw ExportError.presetNotFound(name)
         }
         return ParametricEQSerializer.serializeToEqualizerAPO(profile)
@@ -612,25 +667,29 @@ final class ProfileManager: ObservableObject {
 
     /// Exports a profile to native `.coreeq` JSON representation.
     func exportProfileToJSON(named name: String) throws -> String {
-        guard let profile = exportedProfile(named: name) else {
+        guard let profile = workingProfile(named: name) else {
             throw ExportError.presetNotFound(name)
         }
         return try ParametricEQSerializer.serializeToCoreEQJSON(profile)
     }
 
-    /// What exporting `name` writes: for the active preset, the working state —
-    /// the sound being heard, unsaved edits and Quick EQ tone included — and for
-    /// any other preset, what is saved.
+    /// `name` as choosing it would sound: the saved preset with any unsaved
+    /// edits and Quick EQ tone applied. What exporting it writes, what duplicating
+    /// it copies, and what its badge in the menu draws.
     ///
     /// The convention every Mac app's Export follows: an edited document exports
     /// with its edits, and the saved version is one Revert away. Offering both
     /// would ask a question almost nobody needs answered.
-    private func exportedProfile(named name: String) -> EQProfile? {
+    func workingProfile(named name: String) -> EQProfile? {
         guard var profile = profile(named: name) else { return nil }
         if profile.name == activeProfileName {
             profile.filters = currentFilters
             profile.preamp = currentPreamp
             profile.autoGain = isAutoGain
+        } else if let kept = edits[profile.name]?.resolved(against: profiles) {
+            profile.filters = kept.filters
+            profile.preamp = kept.preamp
+            profile.autoGain = kept.autoGain
         }
         return profile
     }
@@ -798,17 +857,7 @@ final class ProfileManager: ObservableObject {
 
         var state = currentDeviceState()
         state.swapSlots()
-
-        abSlot = state.liveSlot
-        alternate = state.alternate
-
-        let resolved = state.resolved(against: profiles)
-        activeProfileName = resolved.profileName
-        currentFilters = resolved.filters
-        currentPreamp = resolved.preamp
-        tone = ToneControls(bass: resolved.bass, mid: resolved.mid, treble: resolved.treble)
-        isAutoGain = resolved.autoGain
-
+        apply(state)
         persistDeviceState()
     }
 
@@ -923,15 +972,39 @@ final class ProfileManager: ObservableObject {
         // A preview is measured against the preset it came from, not reported
         // as an unsaved edit of the preset still selected underneath it.
         if isAuditioning { return false }
-        let profile = activeProfile
-        if currentFilters != profile.filters { return true }
-        if isAutoGain != profile.autoGain { return true }
+        return Self.differs(
+            filters: currentFilters, preamp: currentPreamp, autoGain: isAutoGain,
+            from: activeProfile)
+    }
+
+    /// Whether `name` has unsaved edits, playing or not — what puts the dot on
+    /// its row.
+    func hasUnsavedEdits(_ name: String) -> Bool {
+        if name == activeProfileName { return isModified }
+        // Compared rather than taken from the entry's existence: the preset may
+        // have been saved since, from the other slot or another device, as
+        // exactly this.
+        guard let kept = edits[name], let saved = profile(named: name) else { return false }
+        return Self.differs(kept, from: saved)
+    }
+
+    private static func differs(_ state: WorkingState, from profile: EQProfile) -> Bool {
+        differs(
+            filters: state.filters ?? profile.filters, preamp: state.preamp,
+            autoGain: state.autoGain, from: profile)
+    }
+
+    private static func differs(
+        filters: [EQFilter], preamp: Double, autoGain: Bool, from profile: EQProfile
+    ) -> Bool {
+        if filters != profile.filters { return true }
+        if autoGain != profile.autoGain { return true }
         // With Auto on the trim is derived from the chain, so it says nothing
         // the chain has not already been compared for. Comparing it against the
         // preset's stored number would mark every computed preset as edited the
         // moment it was selected — the number on screen is what the preset asks
         // for, not a departure from it.
-        return isAutoGain ? false : currentPreamp != profile.preamp
+        return autoGain ? false : preamp != profile.preamp
     }
 
     // MARK: - Private
@@ -988,38 +1061,48 @@ final class ProfileManager: ObservableObject {
     private func currentDeviceState() -> DeviceEQState {
         DeviceEQState(
             profileName: activeProfileName,
-            filters: isModified ? currentFilters : nil,
+            // With a tone set the chain is stored even when it matches the
+            // preset, or reading it back would apply the tone a second time.
+            filters: isModified || !tone.isNeutral ? currentFilters : nil,
             preamp: currentPreamp,
             tone: tone.isNeutral ? nil : [tone.bass, tone.mid, tone.treble],
             autoGain: isAutoGain,
             alternate: alternate,
-            liveSlot: abSlot
+            liveSlot: abSlot,
+            edits: edits,
+            alternateEdits: alternateEdits
         )
     }
 
     /// Follows a preset rename into every device that had it selected, so the
     /// other devices don't silently fall back to Flat next time they're used.
     private func renameInDeviceStates(from name: String, to newName: String) {
-        var states = settings.deviceStates
-        for (key, var state) in states {
-            var changed = false
-            if state.profileName == name {
-                state.profileName = newName
-                changed = true
-            }
-            // The slot nobody is listening to refers to presets by name as well,
-            // and would otherwise fall back to Flat the next time it came round.
-            if state.alternate?.profileName == name {
-                state.alternate?.profileName = newName
-                changed = true
-            }
-            if changed { states[key] = state }
+        settings.deviceStates = settings.deviceStates.mapValues {
+            var state = $0
+            state.renamePreset(from: name, to: newName)
+            return state
         }
-        settings.deviceStates = states
 
         if alternate?.profileName == name {
             alternate?.profileName = newName
         }
+        edits.renamePreset(from: name, to: newName)
+        alternateEdits.renamePreset(from: name, to: newName)
+    }
+
+    /// Drops a deleted preset from every device, and from the slots held here.
+    private func removeFromDeviceStates(_ name: String) {
+        settings.deviceStates = settings.deviceStates.mapValues {
+            var state = $0
+            state.removePreset(name)
+            return state
+        }
+
+        var current = currentDeviceState()
+        current.removePreset(name)
+        alternate = current.alternate
+        edits = current.edits
+        alternateEdits = current.alternateEdits
     }
 
     private func persistUserProfiles() {

@@ -102,20 +102,20 @@ struct ProfileManagerImportExportTests {
         #expect(exported.autoGain == manager.isAutoGain)
     }
 
-    @Test func exportOfInactivePresetWritesSavedState() throws {
+    /// Edits stay with the preset they were made on, so exporting it writes the
+    /// same thing whether or not it is the one playing.
+    @Test func exportOfInactivePresetWritesItsOwnUnsavedEdits() throws {
         let (manager, _) = makeManager()
         let saved = try importText(
             "Preamp: -2.0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 2.0 dB Q 1.00", name: "Saved",
             into: manager)
         manager.setPreamp(-6.0)
 
-        // Switching away discards the unsaved trim, so "Saved" is back to what
-        // it was imported with.
         manager.setActiveProfile(name: BuiltInProfiles.defaultProfileName)
         manager.setTone(bass: 4)
 
         let exported = try manager.exportProfileToEqualizerAPO(named: saved)
-        #expect(exported.contains("Preamp: -2.0 dB"))
+        #expect(exported.contains("Preamp: -6.0 dB"))
         #expect(exported.contains("PK Fc 1000.0 Hz Gain 2.0 dB"))
     }
 
