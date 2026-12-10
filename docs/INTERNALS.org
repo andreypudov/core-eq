@@ -149,7 +149,7 @@ someone to choose a single output, and the switch stays available.
 
 | Question                                         | Where                         |
 |--------------------------------------------------+-------------------------------|
-| What should the engine decide?                   | =IdlePolicyTests=, =ExclusiveAccessTests=, =CaptureProofTests= |
+| What should the engine decide?                   | =IdlePolicyTests=, =ExclusiveAccessTests=, =CaptureProofTests=, =RateSettlePolicyTests= |
 | Does audio arrive, equalized, after each change? | =make audio-test=             |
 | Does a player get a real device at once?         | =make audio-test=             |
 | Is a hold noticed, and the sound right after it? | =make audio-test=, from the engine's log |
@@ -203,6 +203,17 @@ guarantee above rests on a Core Audio behaviour rather than a documented
 promise, on one headset and one Mac; if it does not hold on someone else's
 hardware, this says so in a line of their log instead of being argued about from
 first principles.
+
+Retuning the filters is still not enough on its own: part of the aggregate audio
+path is fixed at build time, so a rate change also requires rebuilding the path
+(#27). =RateSettlePolicy= decides when to rebuild. While audio is playing, it
+waits until the nominal rate differs from the path's built rate, a short minimum
+time has passed since the last notification, and =RateTrace= shows IO cycles
+resuming after that notification at the new rate's cadence — avoiding a rebuild
+mid-switch without waiting a full second. When nothing is playing, or if IO does
+not resume at the new rate, it falls back to the one-second quiet period
+followed by two matching reads a quarter of a second apart, and never gives up
+while the device remains at a different rate.
 
 ** Proving the tap
 
@@ -453,8 +464,9 @@ toolchains simply did not mention it.
 
 - *Default output device changes* — a system-object property listener
   schedules a debounced engine rebuild on the new device.
-- *Sample rate changes* — a listener on the aggregate device updates the
-  filter coefficients (and resets filter state).
+- *Sample rate changes* — listeners on the aggregate and output devices update
+  filter coefficients and ask =RateSettlePolicy= when to rebuild the path once
+  IO resumes at the new rate (or after a one-second quiet period when idle).
 - *Sleep/wake* — =NSWorkspace.didWakeNotification= triggers a rebuild.
 - *A second copy* — two running copies each mute the other's output, which is a
   silent Mac. =SingleInstance= runs before anything is built and asks which copy
