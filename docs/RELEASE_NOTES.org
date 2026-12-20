@@ -17,18 +17,23 @@ part worth having written down.
 
 Not tagged yet.
 
-** Faster rebuilds on sample rate changes
+** Less broken sound after a sample rate change
 
-Previously, any external sample-rate change waited through a fixed one-second
-quiet period plus a quarter-second confirmation read before rebuilding the audio
-path. While audio is playing, CoreEQ now watches =RateTrace= through
-=RateSettlePolicy= and rebuilds once the nominal rate differs from the path's
-rate, a short minimum time has passed since the last notification, and IO
-callbacks have resumed at the new rate's cadence — landing after the hardware
-switch has finished without waiting the full 1.25 seconds. When nothing is
-playing (or if IO does not resume), it falls back to the one-second quiet period
-and two-read confirmation so slow devices and repeated notifications are never
-abandoned.
+When the output device changes its sample rate — in Audio MIDI Setup, or a
+player switching per track — CoreEQ has to rebuild its audio path, and until it
+does the sound is chopped. 1.9 made it wait a fixed second after the change
+before rebuilding, because rebuilding while the device was still switching
+coincided with Core Audio hanging (#27). That second was a guess, and most of
+it was spent playing chopped sound.
+
+CoreEQ now waits for the device itself: once audio is coming back at the new
+rate, the switch is over, and the rebuild follows straight away. On a MacBook
+Pro's own speakers the chopped sound after a switch went from about 0.7 s to
+about 0.1 s, over 24 switches with Core Audio answering throughout. When
+nothing is playing there is nothing to listen for, and nobody to hear the
+delay, so the one-second wait stays.
+
+Contributed by Nanling (#65).
 
 * 1.10
 

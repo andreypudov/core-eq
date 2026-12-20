@@ -213,7 +213,9 @@ resuming after that notification at the new rate's cadence — avoiding a rebuil
 mid-switch without waiting a full second. When nothing is playing, or if IO does
 not resume at the new rate, it falls back to the one-second quiet period
 followed by two matching reads a quarter of a second apart, and never gives up
-while the device remains at a different rate.
+while the device remains at a different rate. It stops only when the device's
+rate cannot be read at all for a second; a device that has gone away is rebuilt
+for by the default-device listener.
 
 ** Proving the tap
 

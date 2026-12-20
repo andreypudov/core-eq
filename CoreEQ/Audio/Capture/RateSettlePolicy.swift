@@ -11,7 +11,7 @@ import Foundation
 ///
 /// While audio is playing, `RateTrace` already records every IO cycle, so the
 /// engine does not have to guess how long the switch took: it waits until the
-/// nominal rate differs from `pathSampleRate`, a short minimum time has passed
+/// nominal rate differs from the path's rate, a short minimum time has passed
 /// since the last notification, and post-notification IO cycles have resumed at
 /// the new rate's cadence.
 ///
@@ -20,6 +20,13 @@ import Foundation
 /// one second without another notification followed by two matching reads a
 /// quarter of a second apart. It never gives up while the device is at a
 /// different rate, because leaving the path un-rebuilt reproduces #27.
+///
+/// The one thing it does give up on is a device whose rate cannot be read at
+/// all for `readFailureLimit`. There is nothing to rebuild towards, and a
+/// device that has gone away is rebuilt for by the default-device listener.
+///
+/// The path's rate is the engine's, passed in on every poll rather than kept
+/// here, so there is one copy of it.
 struct RateSettlePolicy: Equatable {
 
     /// What the engine should do on this poll.
@@ -28,8 +35,11 @@ struct RateSettlePolicy: Equatable {
         case wait
         /// Settled at a new rate; rebuild the audio path.
         case rebuild(to: Double)
-        /// Settled back at `pathSampleRate`; stop waiting without rebuilding.
+        /// Settled back at the path's rate; stop waiting without rebuilding.
         case settled
+        /// The device's rate could not be read for `readFailureLimit`; stop
+        /// waiting without rebuilding.
+        case unreadable
     }
 
     /// How often the engine polls while a switch is in flight.
@@ -59,15 +69,16 @@ struct RateSettlePolicy: Equatable {
     /// resumed at the new rate.
     static let requiredCadenceReadings = 3
 
+    /// How long reads of the device's rate may keep failing before the policy
+    /// stops polling. A read that fails once or twice is retried.
+    static let readFailureLimit: TimeInterval = 1.0
+
     /// First read taken once the quiet period has elapsed, awaiting a second
     /// matching read `confirmationInterval` later.
     private struct QuietRead: Equatable {
         var hostTime: UInt64
         var rate: Double
     }
-
-    /// Sample rate the current audio path was built at.
-    var pathSampleRate: Double
 
     /// Timebase conversion matching `RateCycle.hostTime`.
     let ticksPerSecond: Double
@@ -77,8 +88,10 @@ struct RateSettlePolicy: Equatable {
 
     private var firstQuietRead: QuietRead?
 
-    init(pathSampleRate: Double = 0, ticksPerSecond: Double = RateTrace.ticksPerSecond) {
-        self.pathSampleRate = pathSampleRate
+    /// When the current run of failed reads began, if the last read failed.
+    private var firstFailedRead: UInt64?
+
+    init(ticksPerSecond: Double = RateTrace.ticksPerSecond) {
         self.ticksPerSecond = ticksPerSecond
     }
 
@@ -92,6 +105,7 @@ struct RateSettlePolicy: Equatable {
     mutating func reset() {
         lastNotificationHostTime = nil
         firstQuietRead = nil
+        firstFailedRead = nil
     }
 
     /// Decides whether to keep waiting, rebuild at a new rate, or stop waiting.
@@ -100,11 +114,12 @@ struct RateSettlePolicy: Equatable {
     ///   - hostTime: Current `mach_absolute_time` timestamp.
     ///   - nominalRate: The output device's current nominal rate, or `nil` if
     ///     reading it failed.
+    ///   - pathSampleRate: The rate the current audio path was built at.
     ///   - cycles: Recent IO cycles from `RateTrace.snapshot()`, oldest first.
     /// - Returns: Whether to keep waiting, rebuild at a new rate, or stop
     ///   waiting.
     mutating func evaluate(
-        at hostTime: UInt64, nominalRate: Double?, cycles: [RateCycle]
+        at hostTime: UInt64, nominalRate: Double?, pathSampleRate: Double, cycles: [RateCycle]
     ) -> Verdict {
         guard pathSampleRate > 0, ticksPerSecond > 0,
             let notificationHostTime = lastNotificationHostTime
@@ -113,13 +128,17 @@ struct RateSettlePolicy: Equatable {
         }
 
         guard let nominalRate, nominalRate > 0 else {
+            let failingSince = firstFailedRead ?? hostTime
+            firstFailedRead = failingSince
+            guard seconds(from: failingSince, to: hostTime) < Self.readFailureLimit else {
+                reset()
+                return .unreadable
+            }
             return .wait
         }
+        firstFailedRead = nil
 
-        let sinceNotification =
-            hostTime >= notificationHostTime
-            ? Double(hostTime - notificationHostTime) / ticksPerSecond
-            : 0
+        let sinceNotification = seconds(from: notificationHostTime, to: hostTime)
         let rateChanged = abs(nominalRate - pathSampleRate) >= 1
 
         // Fast path while audio is playing: rebuild as soon as the minimum
@@ -148,10 +167,7 @@ struct RateSettlePolicy: Equatable {
             return .wait
         }
 
-        let sinceFirstRead =
-            hostTime >= first.hostTime
-            ? Double(hostTime - first.hostTime) / ticksPerSecond
-            : 0
+        let sinceFirstRead = seconds(from: first.hostTime, to: hostTime)
         guard sinceFirstRead >= Self.confirmationInterval else {
             return .wait
         }
@@ -165,6 +181,11 @@ struct RateSettlePolicy: Equatable {
 
         reset()
         return rateChanged ? .rebuild(to: nominalRate) : .settled
+    }
+
+    /// Seconds between two host times, or zero if `end` is not after `start`.
+    private func seconds(from start: UInt64, to end: UInt64) -> TimeInterval {
+        end > start ? Double(end - start) / ticksPerSecond : 0
     }
 
     /// Whether post-notification IO cycles show a contiguous streak whose

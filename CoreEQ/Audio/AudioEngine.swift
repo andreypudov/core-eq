@@ -512,7 +512,6 @@ final class AudioEngine: ObservableObject {
         processor.setSampleRate(rate)
         sampleRate = rate
         pathSampleRate = rate
-        rateSettlePolicy = RateSettlePolicy(pathSampleRate: rate)
 
         let layout = OutputPlan.layout(
             forTaps: taps,
@@ -1359,12 +1358,16 @@ final class AudioEngine: ObservableObject {
         let current = try? nominalSampleRate(of: deviceID)
         let trace = processor.rateTrace.snapshot()
         switch rateSettlePolicy.evaluate(
-            at: mach_absolute_time(), nominalRate: current, cycles: trace.cycles)
+            at: mach_absolute_time(), nominalRate: current, pathSampleRate: pathSampleRate,
+            cycles: trace.cycles)
         {
         case .wait:
             scheduleRateCheck(after: RateSettlePolicy.pollInterval)
         case .settled:
             clearRateSettle()
+        case .unreadable:
+            clearRateSettle()
+            logger.notice("Stopped waiting for the sample rate: the device's rate cannot be read")
         case .rebuild(let rate):
             clearRateSettle()
             scheduleRestart(
