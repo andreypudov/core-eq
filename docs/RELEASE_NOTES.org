@@ -13,6 +13,23 @@ Mac with every layer of the app reporting that it worked. A fix is easy to
 summarise; how something managed to look healthy while producing no sound is the
 part worth having written down.
 
+* 1.11
+
+Not tagged yet.
+
+** Faster rebuilds on sample rate changes
+
+Previously, any external sample-rate change waited through a fixed one-second
+quiet period plus a quarter-second confirmation read before rebuilding the audio
+path. While audio is playing, CoreEQ now watches =RateTrace= through
+=RateSettlePolicy= and rebuilds once the nominal rate differs from the path's
+rate, a short minimum time has passed since the last notification, and IO
+callbacks have resumed at the new rate's cadence — landing after the hardware
+switch has finished without waiting the full 1.25 seconds. When nothing is
+playing (or if IO does not resume), it falls back to the one-second quiet period
+and two-read confirmation so slow devices and repeated notifications are never
+abandoned.
+
 * 1.10
 
 Released <2026-10-23 Fri>.
