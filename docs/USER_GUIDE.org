@@ -103,6 +103,13 @@ The =+= at the bottom of the sidebar creates a *New Preset* from the current
 sound, opens the AutoEq catalog, or imports one. Right-click a preset for *Rename*, *Duplicate*, *Save
 Changes*, *Reset to Preset*, *Export Preset*, and *Delete*.
 
+From the keyboard, the up and down arrows move through the list and play each
+preset as they reach it. =Return= renames one of your own presets and =Delete=
+deletes it, after asking. In the AutoEq catalog, the down arrow goes from the
+search field into the results, where the arrows play each correction and
+=Return= imports it. In every dialog =Return= is the default button; =Escape=
+closes any that offers a choice.
+
 Editing the active preset marks it *Edited*; *Save Changes* writes the values
 into one of your own presets and *Revert* discards them. Until you do either,
 the edits stay with that preset: switch to another and back, and they are still

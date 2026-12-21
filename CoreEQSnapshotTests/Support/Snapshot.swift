@@ -212,9 +212,24 @@ enum Snapshot {
             colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
         rep.size = size
         appearance.appearance.performAsCurrentDrawingAppearance {
+            fillSelections(in: host)
             host.cacheDisplay(in: frame, to: rep)
         }
         return normalized(rep.cgImage!)
+    }
+
+    /// Gives a sidebar list's selection a flat fill in the system's colour.
+    /// The selection is a material, which only the window server can draw:
+    /// offscreen it comes out as a black bar that hides the row's name.
+    private static func fillSelections(in view: NSView) {
+        if let effect = view as? NSVisualEffectView, effect.material == .selection {
+            let color: NSColor =
+                effect.isEmphasized
+                ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor
+            effect.layer?.sublayers?.forEach { $0.isHidden = true }
+            effect.layer?.backgroundColor = color.cgColor
+        }
+        view.subviews.forEach(fillSelections)
     }
 
     /// A window that draws as the key window without ever being shown or

@@ -35,6 +35,20 @@ delay, so the one-second wait stays.
 
 Contributed by Nanling (#65).
 
+** Presets from the keyboard
+
+The sidebar's presets are a standard macOS list now, so the arrows move through
+them, =Return= renames, =Delete= deletes after asking, and the selection is the
+system's own. In the menu bar menu, the Output and Preset rows answer
+VoiceOver's press, and it is told which presets have unsaved changes.
+
+The dialogs answer the keyboard as well. =Return= confirms deleting a preset,
+which it could not while the button was marked destructive, and closes an import
+or export error. The AutoEq catalog's models are a standard list too: the down
+arrow leads from the search field into it, and =Escape= closes the catalog at
+once when there is no search to clear. The catalog's by-hand guide closes with
+=Escape=.
+
 * 1.10
 
 Released <2026-10-23 Fri>.

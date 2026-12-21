@@ -351,7 +351,10 @@ why the Settings panes take theirs from =SettingsFacts=.
   colour: AppKit uses the accent only while the app is active, and a test host
   cannot be without taking focus.
 - The sidebar is drawn without its material, which the real window's split
-  view supplies. =make screenshot= shows the real window.
+  view supplies. Its selected row is a material too, which only the window
+  server can draw, so =Snapshot= fills it with the system's selection colour:
+  grey, as for any list without the keyboard. =make screenshot= shows the real
+  window.
 
 
 ** =make audio-test=: what the unit tests cannot reach

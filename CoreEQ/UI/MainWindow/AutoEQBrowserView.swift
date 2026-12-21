@@ -12,8 +12,8 @@ import SwiftUI
 ///
 /// The store and the manager are owned by the app and passed in. The window
 /// reads their published state and drives them; it holds no model state of its
-/// own beyond what the pointer is over and where the keyboard is. The window's
-/// title bar names it, so the content starts with the search field.
+/// own beyond where the keyboard is. The window's title bar names it, so the
+/// content starts with the search field.
 struct AutoEQBrowserView: View {
     @ObservedObject var store: AutoEQStore
     @ObservedObject var profileManager: ProfileManager
@@ -29,9 +29,6 @@ struct AutoEQBrowserView: View {
     /// and puts the guide on the main window rather than presenting it here.
     let onImportByHand: () -> Void
 
-    /// Model the pointer is over, for the row's hover wash.
-    @State private var hoveredModel: String?
-
     /// The curve the graph draws: the preview once it arrives, and kept
     /// through the next selection's load so the graph never empties between
     /// two clicks. Cleared only when nothing is selected.
@@ -45,6 +42,9 @@ struct AutoEQBrowserView: View {
 
     /// Whether the search field holds the keyboard when the window opens.
     @FocusState private var searchFieldFocused: Bool
+
+    /// Whether the list holds it instead, for the arrow keys.
+    @FocusState private var listFocused: Bool
 
     /// A save that would change the correction, held until the user decides.
     /// The same sheet the manual import paths show, presented over the catalog.
@@ -272,9 +272,20 @@ struct AutoEQBrowserView: View {
                 .textFieldStyle(.plain)
                 .font(Theme.Font.body)
                 .focused($searchFieldFocused)
+                .onKeyPress(.downArrow) {
+                    // An input method picks its candidates with the arrows.
+                    if let editor = NSApp.keyWindow?.firstResponder as? NSTextView,
+                        editor.hasMarkedText()
+                    {
+                        return .ignored
+                    }
+                    enterResults()
+                    return .handled
+                }
+                // Escape clears a search, and with none to clear closes the
+                // sheet, as it does from anywhere else in it.
                 .onExitCommand {
-                    store.searchText = ""
-                    searchFieldFocused = false
+                    if store.searchText.isEmpty { cancel() } else { store.searchText = "" }
                 }
 
             if !store.searchText.isEmpty {
@@ -305,14 +316,21 @@ struct AutoEQBrowserView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             ScrollViewReader { scroll in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(store.searchResults) { model in
-                            modelRow(model)
-                        }
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                List(selection: selection) {
+                    ForEach(store.searchResults) { modelRow($0) }
+                        .listRowSeparator(.hidden)
+                }
+                .listStyle(.inset)
+                // As roomy as the sidebar's rows: both are lists of sounds to
+                // step through.
+                .environment(\.defaultMinListRowHeight, 32)
+                .focused($listFocused)
+                // The Play Preview button's action, for a list reached by
+                // keyboard. Return is Import's.
+                .onKeyPress(.space) {
+                    guard auditionHeld else { return .ignored }
+                    playHeldPreview()
+                    return .handled
                 }
                 // Reopening on a kept selection shows its row, as the sidebar
                 // shows the active preset.
@@ -338,16 +356,34 @@ struct AutoEQBrowserView: View {
         }
     }
 
-    /// One model row. Hand-built to match the sidebar's preset rows: the
-    /// selected state is the same low-opacity accent wash, and the hover wash
-    /// is the same weight, so the two lists read as the same kind of thing.
-    private func modelRow(_ model: AutoEQModel) -> some View {
-        let isSelected = model.name == store.selectedModelName
-        let isHovered = hoveredModel == model.name
+    /// The list's selection. Choosing a model plays it, from the pointer or
+    /// the arrow keys alike.
+    private var selection: Binding<String?> {
+        Binding(
+            get: { store.selectedModelName },
+            set: { name in
+                // Choosing the selected model again would reset its measurement
+                // and target to the defaults.
+                guard let name, name != store.selectedModelName else { return }
+                auditionHeld = false
+                store.selectModel(named: name)
+            }
+        )
+    }
 
-        return HStack(spacing: 8) {
+    /// Moves from the search field into its results, choosing the first unless
+    /// the selected model is among them.
+    private func enterResults() {
+        guard let first = store.searchResults.first else { return }
+        listFocused = true
+        if !store.searchResults.contains(where: { $0.name == store.selectedModelName }) {
+            selection.wrappedValue = first.name
+        }
+    }
+
+    private func modelRow(_ model: AutoEQModel) -> some View {
+        HStack(spacing: 8) {
             Text(model.name)
-                .font(Theme.Font.body)
                 .lineLimit(1)
                 .truncationMode(.tail)
 
@@ -359,38 +395,11 @@ struct AutoEQBrowserView: View {
             if model.variants.count > 1 {
                 Text("\(model.variants.count) measurements")
                     .font(Theme.Font.secondary)
-                    .foregroundStyle(.tertiary)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .layoutPriority(-1)
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(rowFill(isSelected: isSelected, isHovered: isHovered))
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            // Selecting again would reset the measurement and target to the
-            // model's defaults; on the selected row a click plays a held
-            // preview instead, and otherwise does nothing.
-            if isSelected {
-                playHeldPreview()
-            } else {
-                auditionHeld = false
-                store.selectModel(named: model.name)
-            }
-        }
-        .onHover { isInside in
-            if isInside {
-                hoveredModel = model.name
-            } else if hoveredModel == model.name {
-                hoveredModel = nil
-            }
-        }
-        .animation(.easeOut(duration: 0.12), value: hoveredModel)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(model.name)
         .accessibilityValue(
@@ -400,13 +409,6 @@ struct AutoEQBrowserView: View {
                     comment: "AutoEq model row: how many measurements the model has")
                 : ""
         )
-        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : [.isButton])
-    }
-
-    private func rowFill(isSelected: Bool, isHovered: Bool) -> Color {
-        if isSelected { return .accentColor.opacity(0.18) }
-        if isHovered { return .primary.opacity(0.06) }
-        return .clear
     }
 
     // MARK: - Configuration and actions

@@ -97,6 +97,15 @@ struct AutoEQGuideSheet: View {
         }
         .padding(20)
         .frame(width: 480)
+        // Escape. A button takes one key and Done has Return, and
+        // `onExitCommand` needs something focused, which nothing here is.
+        .background {
+            Button("Done") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+                .focusable(false)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
     }
 
     private func stepRow(

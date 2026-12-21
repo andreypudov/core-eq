@@ -14425,64 +14425,6 @@
         }
       }
     },
-    "No Results for “%@”" : {
-      "localizations" : {
-        "ar" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "لا توجد نتائج لـ «%@»"
-          }
-        },
-        "cv" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "«%@» тӑрӑх нимӗн те тупӑнмарӗ"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No hay resultados para “%@”"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun résultat pour « %@ »"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "「%@」に一致する結果はありません"
-          }
-        },
-        "nan-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "揣無「%@」的結果"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нет результатов для «%@»"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "没有与“%@”相关的结果"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有與「%@」相符的結果"
-          }
-        }
-      }
-    },
     "No apps are excluded." : {
       "localizations" : {
         "ar" : {

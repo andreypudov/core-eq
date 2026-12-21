@@ -154,6 +154,13 @@ final class MenuRowView: NSView {
         applyAccessory()
     }
 
+    /// VoiceOver's VO-Space, and Voice Control's "click". The rows are drawn
+    /// views, so nothing would answer either without this.
+    override func accessibilityPerformPress() -> Bool {
+        onClick()
+        return true
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -163,6 +170,7 @@ final class MenuRowView: NSView {
         markerView.isHidden = !shows
         markerWidth?.constant = shows ? Self.markerSide : 0
         markerLeading?.constant = shows ? 6 : 0
+        updateAccessibilityValue()
     }
 
     /// Replaces the leading badge while the menu is open — the active preset's
@@ -192,12 +200,27 @@ final class MenuRowView: NSView {
             chevronView.image = symbol?.withSymbolConfiguration(
                 NSImage.SymbolConfiguration(pointSize: 11, weight: .semibold)
             )
-            setAccessibilityValue(
+        }
+        updateAccessibilityValue()
+    }
+
+    /// What VoiceOver reads after the name: the unsaved-changes dot, which it
+    /// cannot see, and whether the row's list is open.
+    private func updateAccessibilityValue() {
+        var parts: [String] = []
+        if !markerView.isHidden {
+            parts.append(
+                String(
+                    localized: "Edited", comment: "Preset row, for VoiceOver: has unsaved changes"))
+        }
+        if case .disclosure(let expanded) = accessory {
+            parts.append(
                 expanded
                     ? String(localized: "Expanded", comment: "Menu row, for VoiceOver: list shown")
                     : String(
                         localized: "Collapsed", comment: "Menu row, for VoiceOver: list hidden"))
         }
+        setAccessibilityValue(parts.isEmpty ? nil : parts.joined(separator: ", "))
     }
 
     // MARK: - Tracking

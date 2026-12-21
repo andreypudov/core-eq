@@ -37,15 +37,17 @@ struct EqualizerSidebarView: View {
     /// can be closing while the next opens: a shared flag ended both.
     @FocusState private var focusedRename: String?
 
+    /// Whether the preset list holds the keyboard. Set when a rename is
+    /// cancelled: the field takes the focus away with it, and the arrow keys
+    /// would do nothing until the list was clicked again.
+    @FocusState private var listFocused: Bool
+
     /// Whether the app mark is under the pointer — its only affordance.
     @State private var isHoveringAppMark = false
 
     /// Whether the AutoEQ button is under the pointer — the same cue the `+`
     /// gets from AppKit's borderless pop-up, drawn by hand here.
     @State private var isHoveringAutoEQ = false
-
-    /// Preset the pointer is over, for the row's hover wash.
-    @State private var hoveredPreset: String?
 
     /// Preset awaiting delete confirmation.
     @State private var deletionCandidate: String?
@@ -91,31 +93,49 @@ struct EqualizerSidebarView: View {
             searchField
 
             ScrollViewReader { scroll in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        if matches.user.isEmpty && matches.builtIn.isEmpty {
-                            Text("No Results for “\(search)”")
-                                .font(Theme.Font.label)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 10)
-                                .padding(.top, 8)
-                        }
-
-                        // The user's own first: they are the ones worth finding,
-                        // and there are two of them against twenty-two built-ins.
-                        if !matches.user.isEmpty {
-                            caption("My Presets")
+                // A standard source list: the arrow keys move through the
+                // presets, VoiceOver reads it as a list, and the selection is
+                // drawn the way the system draws it in every other sidebar.
+                // Selecting a row is choosing that preset, as clicking it was.
+                List(selection: selection) {
+                    // The user's own first: they are the ones worth finding,
+                    // and there are two of them against twenty-two built-ins.
+                    if !matches.user.isEmpty {
+                        Section("My Presets") {
                             ForEach(matches.user) { presetRow($0) }
                         }
+                    }
 
-                        if !matches.builtIn.isEmpty {
-                            caption("Built-In")
-                                .padding(.top, matches.user.isEmpty ? 0 : 12)
+                    if !matches.builtIn.isEmpty {
+                        Section("Built-In") {
                             ForEach(matches.builtIn) { presetRow($0) }
                         }
                     }
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 12)
+                }
+                .listStyle(.sidebar)
+                .focused($listFocused)
+                // The window's sidebar supplies the material, under the header
+                // too; the list's own would start at a seam below it.
+                .scrollContentBackground(.hidden)
+                // Space below the last row, so it isn't pressed against the bar.
+                .contentMargins(.bottom, 8, for: .scrollContent)
+                .overlay {
+                    if matches.user.isEmpty && matches.builtIn.isEmpty {
+                        ContentUnavailableView.search(text: search)
+                    }
+                }
+                // Return renames, as it does in Finder. Not while a name is
+                // being edited: then Return is the field's, and commits it.
+                .onKeyPress(.return) {
+                    guard profileManager.profileAwaitingRename == nil, let name = editableSelection
+                    else { return .ignored }
+                    profileManager.beginRename(of: name)
+                    return .handled
+                }
+                // The Delete key asks first, the same as the menu's Delete.
+                .onDeleteCommand {
+                    guard !isPresentingModal, let name = editableSelection else { return }
+                    deletionCandidate = name
                 }
                 // Open on the active preset. Without this the list arrives at
                 // whatever offset the first layout pass left it at, which for a
@@ -145,7 +165,10 @@ struct EqualizerSidebarView: View {
         .alert(
             "Delete “\(deletionCandidate ?? "")”?", isPresented: deletionAlertPresented
         ) {
-            Button("Delete", role: .destructive) {
+            // Not the destructive role, which leaves Return unassigned: that is
+            // for a loss nobody asked for. This one was chosen a moment ago, so
+            // it is the default button, as Empty Trash is in Finder's alert.
+            Button("Delete") {
                 if let name = deletionCandidate { profileManager.deleteProfile(named: name) }
                 deletionCandidate = nil
             }
@@ -160,7 +183,8 @@ struct EqualizerSidebarView: View {
                 set: { if !$0 { importErrorMessage = nil } }
             )
         ) {
-            Button("OK", role: .cancel) { importErrorMessage = nil }
+            // No cancel role: it would trade Return for Escape.
+            Button("OK") { importErrorMessage = nil }
         } message: {
             Text(importErrorMessage ?? "")
         }
@@ -184,7 +208,7 @@ struct EqualizerSidebarView: View {
             isPresented: Binding(
                 get: { exportErrorMessage != nil }, set: { if !$0 { exportErrorMessage = nil } })
         ) {
-            Button("OK", role: .cancel) { exportErrorMessage = nil }
+            Button("OK") { exportErrorMessage = nil }
         } message: {
             Text(exportErrorMessage ?? "")
         }
@@ -345,26 +369,36 @@ struct EqualizerSidebarView: View {
         profileManager.profiles(matching: search)
     }
 
-    private func caption(_ text: LocalizedStringKey) -> some View {
-        // Capitals by the text system, which knows the language's own rules,
-        // rather than by uppercasing a string.
-        Text(text)
-            .textCase(.uppercase)
-            .font(Theme.Font.value)
-            .kerning(0.6)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 8)
-            .padding(.bottom, 4)
+    /// The list's selection, which is the active preset.
+    ///
+    /// Choosing a row ends any search, the way a click on a result does: a caret
+    /// still blinking in the field afterwards would claim the typing continues.
+    /// A name left open in another row is committed first, as a click elsewhere
+    /// commits Finder's.
+    private var selection: Binding<String?> {
+        Binding(
+            get: { profileManager.activeProfileName },
+            set: { name in
+                // ⌘-click can clear a list's selection; there is always an
+                // active preset, so that changes nothing.
+                guard let name, name != profileManager.activeProfileName else { return }
+                if profileManager.profileAwaitingRename != nil { commitRename() }
+                searchFieldFocused = false
+                profileManager.setActiveProfile(name: name)
+            }
+        )
     }
 
-    /// One preset row.
-    ///
-    /// Hand-built rather than a `List` row because the selected state here is a
-    /// low-opacity wash, and a `List`'s own selection is a saturated fill that
-    /// can't be toned down. Everything a source list row owes the user — click
-    /// to select, context menu, inline rename — is kept.
+    /// The preset the list's own keys act on: the selected one, if it is the
+    /// user's and a search hasn't hidden it. A key must not rename or delete
+    /// what isn't on screen.
+    private var editableSelection: String? {
+        matches.user.first { $0.name == profileManager.activeProfileName }?.name
+    }
+
+    /// One preset row: its name, or the field that renames it, and the dot for
+    /// unsaved changes.
     private func presetRow(_ profile: EQProfile) -> some View {
-        let isSelected = profile.name == profileManager.activeProfileName
         let hasUnsavedEdits = profileManager.hasUnsavedEdits(profile.name)
         let isRenaming = profileManager.profileAwaitingRename == profile.name
 
@@ -375,7 +409,10 @@ struct EqualizerSidebarView: View {
                     .controlSize(.small)
                     .focused($focusedRename, equals: profile.name)
                     .onSubmit { commitRename() }
-                    .onExitCommand { profileManager.profileAwaitingRename = nil }
+                    .onExitCommand {
+                        profileManager.profileAwaitingRename = nil
+                        listFocused = true
+                    }
                     .onAppear { focusedRename = profile.name }
                     // Clicking anywhere outside the field commits, the way
                     // Finder's inline rename does.
@@ -388,7 +425,6 @@ struct EqualizerSidebarView: View {
                     }
             } else {
                 Text(profile.displayName)
-                    .font(Theme.Font.body)
                     .lineLimit(1)
                     .truncationMode(.tail)
 
@@ -399,11 +435,7 @@ struct EqualizerSidebarView: View {
                 // playing or not: choosing that preset brings them back.
                 //
                 // The only badge on the row. Which preset is active is said by
-                // the selected row's fill, the way every source list on the Mac
-                // says it; a checkmark beside it was the same fact told twice,
-                // in the vocabulary of menus, which need a glyph only because
-                // they have no selected row to tint. Leaving the trailing edge
-                // to the dot is what makes the dot readable.
+                // the selection, the way every source list on the Mac says it.
                 if hasUnsavedEdits {
                     Circle()
                         .fill(.secondary)
@@ -412,28 +444,7 @@ struct EqualizerSidebarView: View {
                 }
             }
         }
-        .padding(.horizontal, 10)
-        .frame(height: 30)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(rowFill(isSelected: isSelected, isHovered: hoveredPreset == profile.name))
-        )
-        .contentShape(Rectangle())
-        .onTapGesture {
-            guard !isRenaming else { return }
-            if profileManager.profileAwaitingRename != nil { commitRename() }
-            searchFieldFocused = false
-            profileManager.setActiveProfile(name: profile.name)
-        }
-        .onHover { isInside in
-            if isInside {
-                hoveredPreset = profile.name
-            } else if hoveredPreset == profile.name {
-                hoveredPreset = nil
-            }
-        }
-        .animation(.easeOut(duration: 0.12), value: hoveredPreset)
+        .tag(profile.name)
         .id(profile.name)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(profile.displayName)
@@ -443,7 +454,6 @@ struct EqualizerSidebarView: View {
                     localized: "Edited", comment: "Preset row, for VoiceOver: has unsaved changes")
                 : ""
         )
-        .accessibilityAddTraits(isSelected ? [.isSelected, .isButton] : [.isButton])
         // What a built-in is for, on hover. A user's own preset has no line: its
         // name is the only description it was given.
         .help(profile.isBuiltIn ? BuiltInProfiles.descriptions[profile.name] ?? "" : "")
@@ -451,14 +461,6 @@ struct EqualizerSidebarView: View {
             profile.isBuiltIn ? BuiltInProfiles.descriptions[profile.name] ?? "" : ""
         )
         .contextMenu { presetActions(for: profile.name) }
-    }
-
-    private func rowFill(isSelected: Bool, isHovered: Bool) -> Color {
-        // The system accent, not CoreEQ's data colour: a source-list selection
-        // is a control, and on a Mac set to blue this row should be blue.
-        if isSelected { return .accentColor.opacity(0.18) }
-        if isHovered { return .primary.opacity(0.06) }
-        return .clear
     }
 
     /// The actions that belong to one preset, on its row's context menu.
