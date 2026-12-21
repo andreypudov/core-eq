@@ -129,6 +129,10 @@ make install
 EqualizerAPO ([[https://github.com/andreypudov/core-eq/pull/25][#25]]) — первый вклад в CoreEQ со стороны и самую востребованную
 функцию — и за последовавший за ним браузер каталога AutoEq ([[https://github.com/andreypudov/core-eq/pull/40][#40]]).
 
+Спасибо [[https://github.com/neithern][Nanling (@neithern)]] за то, что CoreEQ гораздо
+быстрее восстанавливается, когда устройство вывода меняет частоту дискретизации,
+и звук прерывается намного меньше ([[https://github.com/andreypudov/core-eq/pull/65][#65]]).
+
 Браузер каталога AutoEq в CoreEQ использует данные коррекции наушников из
 [[https://github.com/jaakkopasanen/AutoEq][AutoEq]] Яакко Пасанена (Jaakko Pasanen) по лицензии MIT. Измерения взяты из
 сторонних источников, таких как Oratory1990, Rtings и Innerfidelity; измерения

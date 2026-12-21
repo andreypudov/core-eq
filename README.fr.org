@@ -133,6 +133,11 @@ AutoEq et EqualizerAPO ([[https://github.com/andreypudov/core-eq/pull/25][#25]])
 la fonction la plus demandée — ainsi que pour le navigateur du catalogue AutoEq
 qui a suivi ([[https://github.com/andreypudov/core-eq/pull/40][#40]]).
 
+Merci à [[https://github.com/neithern][Nanling (@neithern)]] d’avoir permis à CoreEQ de se
+rétablir bien plus vite quand un périphérique de sortie change de fréquence
+d’échantillonnage : le son est haché bien moins longtemps
+([[https://github.com/andreypudov/core-eq/pull/65][#65]]).
+
 Le navigateur du catalogue AutoEq de CoreEQ utilise les données de correction de
 casques d’[[https://github.com/jaakkopasanen/AutoEq][AutoEq]] de Jaakko Pasanen, sous licence MIT. Les mesures proviennent de
 sources tierces telles qu’Oratory1990, Rtings et Innerfidelity ; celles de

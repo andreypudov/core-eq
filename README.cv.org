@@ -128,6 +128,10 @@ make install
 ыйтнӑ пултарулӑх — тата унтан кайран тунӑ AutoEq каталогӗн браузерӗ валли
 ([[https://github.com/andreypudov/core-eq/pull/40][#40]]).
 
+[[https://github.com/neithern][Nanling (@neithern)]] тавах: кӑлару хатӗрӗ дискретизаци
+тӑтӑшлӑхне улӑштарсан CoreEQ халӗ сасса чылай хӑвӑртрах йӗркене кӗртет, сасӑ
+сахалтарах татӑлать ([[https://github.com/andreypudov/core-eq/pull/65][#65]]).
+
 CoreEQ-ӑн AutoEq каталог браузерӗ Jaakko Pasanen-ӑн [[https://github.com/jaakkopasanen/AutoEq][AutoEq]] проекчӗн
 наушник тӳрлетӗвӗсен даннӑйӗсемпе MIT лицензипе усӑ курать. Виҫевсем
 Oratory1990, Rtings, Innerfidelity пек ют ҫӑлкуҫсенчен; Crinacle виҫевӗсене

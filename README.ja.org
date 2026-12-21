@@ -95,6 +95,8 @@ Release版をビルドして =/Applications= にインストールします。
 
 AutoEqとEqualizerAPOのプリセット読み込み（ [[https://github.com/andreypudov/core-eq/pull/25][#25]] ）——CoreEQへの最初の外部からのコントリビューションであり、最も要望の多かった機能——と、それに続くAutoEqカタログブラウザ（ [[https://github.com/andreypudov/core-eq/pull/40][#40]] ）を作ってくれた [[https://github.com/souljedi][Sebastian Ullrich（@souljedi）]] に感謝します。
 
+出力デバイスのサンプルレートが変わったときの復帰を大幅に速くし、音が途切れる時間をずっと短くしてくれた（ [[https://github.com/andreypudov/core-eq/pull/65][#65]] ） [[https://github.com/neithern][Nanling（@neithern）]] に感謝します。
+
 CoreEQのAutoEqカタログブラウザは、Jaakko Pasanenによる [[https://github.com/jaakkopasanen/AutoEq][AutoEq]] のヘッドフォン補正データをMITライセンスのもとで使用しています。測定データはOratory1990、Rtings、Innerfidelityなどの第三者によるもので、Crinacleのデータは除外しています。各結果には出典を記載しています。
 
 * ライセンス
