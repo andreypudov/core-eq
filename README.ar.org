@@ -121,6 +121,10 @@ make install
 وEqualizerAPO المسبقة ([[https://github.com/andreypudov/core-eq/pull/25][#25]]) — أول مساهمة خارجية في CoreEQ، والميزة الأكثر طلبًا
 — وعلى متصفح كتالوج AutoEq الذي تلاها ([[https://github.com/andreypudov/core-eq/pull/40][#40]]).
 
+شكرًا لـ [[https://github.com/neithern][Nanling (@neithern)]] على جعل CoreEQ يستعيد الصوت
+أسرع بكثير عندما يغيّر جهاز الخرج معدّل العيّنات، فيقلّ تقطّع الصوت كثيرًا
+([[https://github.com/andreypudov/core-eq/pull/65][#65]]).
+
 يستخدم متصفح كتالوج AutoEq في CoreEQ بيانات تصحيح السماعات من
 [[https://github.com/jaakkopasanen/AutoEq][AutoEq]] لـ Jaakko Pasanen، بموجب ترخيص MIT. تأتي القياسات من مصادر خارجية مثل
 Oratory1990 وRtings وInnerfidelity؛ وقياسات Crinacle مستبعدة. تذكر كل نتيجة

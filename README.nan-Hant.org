@@ -95,6 +95,8 @@ make install
 
 多謝 [[https://github.com/souljedi][Sebastian Ullrich（@souljedi）]] 做 AutoEq 佮 EqualizerAPO 預設匯入（[[https://github.com/andreypudov/core-eq/pull/25][#25]]）——這是 CoreEQ 頭一个外口來的貢獻，嘛是上濟人要求的功能——閣有後來的 AutoEq 目錄瀏覽器（[[https://github.com/andreypudov/core-eq/pull/40][#40]]）。
 
+多謝 [[https://github.com/neithern][Nanling（@neithern）]] 予 CoreEQ 佇輸出裝置改變取樣率的時陣恢復甲較緊，聲音斷斷續續的時間減真濟（[[https://github.com/andreypudov/core-eq/pull/65][#65]]）。
+
 CoreEQ 的 AutoEq 目錄瀏覽器，照 MIT 授權用 Jaakko Pasanen 的 [[https://github.com/jaakkopasanen/AutoEq][AutoEq]] 耳機校正資料。量測資料是對 Oratory1990、Rtings、Innerfidelity 等等第三方來的，無包括 Crinacle 的資料。逐筆結果攏有寫出處。
 
 * 授權

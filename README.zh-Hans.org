@@ -95,6 +95,8 @@ make install
 
 感谢 [[https://github.com/souljedi][Sebastian Ullrich（@souljedi）]] 带来 AutoEq 与 EqualizerAPO 预置导入（[[https://github.com/andreypudov/core-eq/pull/25][#25]]）——这是 CoreEQ 收到的第一个外部贡献，也是呼声最高的功能——以及随后的 AutoEq 目录浏览器（[[https://github.com/andreypudov/core-eq/pull/40][#40]]）。
 
+感谢 [[https://github.com/neithern][Nanling（@neithern）]] 让 CoreEQ 在输出设备更改采样率时恢复得快得多，声音断续的时间也大大缩短（[[https://github.com/andreypudov/core-eq/pull/65][#65]]）。
+
 CoreEQ 的 AutoEq 目录浏览器使用 Jaakko Pasanen 的 [[https://github.com/jaakkopasanen/AutoEq][AutoEq]] 耳机校正数据，依据 MIT 许可证。测量数据来自 Oratory1990、Rtings、Innerfidelity 等第三方来源，不包括 Crinacle 的数据。每条结果都注明了来源。
 
 * 许可证

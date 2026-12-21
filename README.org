@@ -120,6 +120,10 @@ preset import ([[https://github.com/andreypudov/core-eq/pull/25][#25]]) — Core
 most requested feature it had — and for the AutoEq catalog browser that
 followed it ([[https://github.com/andreypudov/core-eq/pull/40][#40]]).
 
+Thank you to [[https://github.com/neithern][Nanling (@neithern)]] for making CoreEQ recover
+much faster when an output device changes its sample rate, so far less of the
+sound is broken up ([[https://github.com/andreypudov/core-eq/pull/65][#65]]).
+
 CoreEQ's AutoEq catalog browser uses headphone correction data from
 [[https://github.com/jaakkopasanen/AutoEq][AutoEq]] by Jaakko Pasanen, under the MIT
 licence. The measurements come from third-party sources such as Oratory1990,
